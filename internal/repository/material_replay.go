@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	pg "github.com/go-jet/jet/v2/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/overmindv/feed/internal/rebuild"
 )
@@ -13,12 +14,11 @@ import (
 func (r *Postgres) LoadMaterialReplay(ctx context.Context, id string) (rebuild.MaterialReplayState, error) {
 	var state rebuild.MaterialReplayState
 	var position, target []byte
-	err := r.pool.QueryRow(ctx, `
-		SELECT snapshot.watermark, COALESCE(replay.position, snapshot.kafka_position), replay.target
-		FROM feed_rebuild_material_runs AS snapshot
-		LEFT JOIN feed_rebuild_material_replay AS replay USING (run_id)
-		WHERE snapshot.run_id = $1 AND snapshot.complete`, id,
-	).Scan(&state.Watermark, &position, &target)
+	s, replay := materialRuns, materialReplay
+	stmt := s.LEFT_JOIN(replay, s.RunID.EQ(replay.RunID)).
+		SELECT(s.Watermark, pg.COALESCE(replay.Position, s.KafkaPosition), replay.Target).
+		WHERE(s.RunID.EQ(pg.Text(id)).AND(s.Complete))
+	err := queryRow(ctx, r.pool, stmt).Scan(&state.Watermark, &position, &target)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return state, rebuild.ErrMaterialReplaySnapshot
 	}
@@ -37,11 +37,11 @@ func (r *Postgres) StartMaterialReplay(ctx context.Context, id string, target re
 	if err != nil {
 		return rebuild.MaterialReplayState{}, fmt.Errorf("encode Content replay target: %w", err)
 	}
-	if _, err = r.pool.Exec(ctx, `
-		INSERT INTO feed_rebuild_material_replay (run_id, position, target)
-		SELECT run_id, kafka_position, $2::jsonb FROM feed_rebuild_material_runs
-		WHERE run_id = $1 AND complete
-		ON CONFLICT (run_id) DO NOTHING`, id, payload); err != nil {
+	s, replay := materialRuns, materialReplay
+	start := replay.INSERT(replay.RunID, replay.Position, replay.Target).
+		QUERY(s.SELECT(s.RunID, s.KafkaPosition, jsonbParam(payload)).WHERE(s.RunID.EQ(pg.Text(id)).AND(s.Complete))).
+		ON_CONFLICT(replay.RunID).DO_NOTHING()
+	if _, err = exec(ctx, r.pool, start); err != nil {
 		return rebuild.MaterialReplayState{}, fmt.Errorf("start Content replay: %w", err)
 	}
 
@@ -63,9 +63,10 @@ func (r *Postgres) SaveMaterialReplay(ctx context.Context, id string, before reb
 	}
 
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		tag, updateErr := tx.Exec(ctx, `
-			UPDATE feed_rebuild_material_replay SET position = $4::jsonb
-			WHERE run_id = $1 AND position = $2::jsonb AND target = $3::jsonb`, id, old, target, next)
+		replay := materialReplay
+		advance := replay.UPDATE(replay.Position).SET(jsonbParam(next)).
+			WHERE(replay.RunID.EQ(pg.Text(id)).AND(replay.Position.EQ(jsonbParam(old))).AND(replay.Target.EQ(jsonbParam(target))))
+		tag, updateErr := exec(ctx, tx, advance)
 		if updateErr != nil {
 			return fmt.Errorf("advance Content replay offsets: %w", updateErr)
 		}
@@ -79,7 +80,7 @@ func (r *Postgres) SaveMaterialReplay(ctx context.Context, id string, before reb
 		if encodeErr != nil {
 			return fmt.Errorf("encode Content replay batch: %w", encodeErr)
 		}
-		if _, writeErr := tx.Exec(ctx, stageMaterialEvents, id, payload); writeErr != nil {
+		if _, writeErr := exec(ctx, tx, stageMaterialEvents(id, payload)); writeErr != nil {
 			return fmt.Errorf("stage Content replay events: %w", writeErr)
 		}
 
@@ -87,11 +88,13 @@ func (r *Postgres) SaveMaterialReplay(ctx context.Context, id string, before reb
 	})
 }
 
-const stageMaterialEvents = `
-	INSERT INTO feed_rebuild_material_events
-		(run_id, partition, kafka_offset, event_id, material_id, version, occurred_at, revision_id, title)
-	SELECT $1, partition, "offset", event_id, material_id, version, occurred_at, revision_id, title
-	FROM jsonb_to_recordset($2::jsonb) AS entry (
-		partition integer, "offset" bigint, event_id uuid, material_id uuid,
-		version bigint, occurred_at timestamptz, revision_id uuid, title text
-	)`
+func stageMaterialEvents(id string, payload []byte) pg.InsertStatement {
+	m := materialEvents
+	input := jsonRecordset(payload, `partition integer, "offset" bigint, event_id uuid, material_id uuid, version bigint,
+		occurred_at timestamptz, revision_id uuid, title text`)
+
+	return m.INSERT(m.RunID, m.Partition, m.KafkaOffset, m.EventID, m.MaterialID, m.Version, m.OccurredAt, m.RevisionID, m.Title).
+		QUERY(input.SELECT(pg.Text(id), pg.IntegerColumn("partition").From(input), pg.IntegerColumn("offset").From(input),
+			pg.StringColumn("event_id").From(input), pg.StringColumn("material_id").From(input), pg.IntegerColumn("version").From(input),
+			pg.TimestampzColumn("occurred_at").From(input), pg.StringColumn("revision_id").From(input), pg.StringColumn("title").From(input)))
+}
