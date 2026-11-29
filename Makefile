@@ -2,7 +2,7 @@ LOCAL_BIN := $(CURDIR)/bin
 GOLANGCI_LINT := $(LOCAL_BIN)/golangci-lint
 DATABASE_URL ?= postgres://feed:feed@localhost:5437/feed?sslmode=disable
 
-.PHONY: run build test lint migrate-up migrate-down tidy
+.PHONY: run build test lint migrate-up migrate-down tidy jet-db jet-generate jet-check
 
 # Запуск сервиса на хосте
 run:
@@ -34,3 +34,14 @@ tidy:
 
 $(GOLANGCI_LINT):
 	GOBIN="$(LOCAL_BIN)" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.11.4
+
+# Выделенная PostgreSQL 17 для генерации схемы Feed.
+jet-db:
+	docker compose -f compose.jet.yaml up -d --wait
+	@go run ./internal/cmd/jetdb
+
+jet-generate:
+	@sh scripts/jet.sh generate
+
+jet-check:
+	@sh scripts/jet.sh check
