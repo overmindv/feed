@@ -1,126 +1,211 @@
 package repository
 
-const startFeedPreview = `
-	INSERT INTO feed_rebuild_preview_runs (run_id, catalog_watermark, material_watermark)
-	SELECT catalog.run_id, catalog.watermark, snapshot.watermark
-	FROM feed_rebuild_catalog_runs AS catalog
-	JOIN feed_rebuild_material_runs AS snapshot USING (run_id)
-	JOIN feed_rebuild_material_replay AS replay USING (run_id)
-	WHERE catalog.run_id = $1 AND catalog.through = catalog.watermark
-		AND snapshot.complete AND replay.position = replay.target
-	ON CONFLICT (run_id) DO NOTHING`
+import (
+	pg "github.com/go-jet/jet/v2/postgres"
+	"github.com/overmindv/feed/internal/adapter/postgres/generated/table"
+	"github.com/overmindv/feed/internal/domain"
+)
 
-const feedPreviewInputConflict = `
-	SELECT EXISTS (
-		SELECT 1 FROM (
-			SELECT aggregate_version, lag(aggregate_version) OVER (
-				PARTITION BY aggregate_type, aggregate_id ORDER BY revision
-			) AS previous
-			FROM feed_rebuild_catalog_changes WHERE run_id = $1
-		) AS versions WHERE aggregate_version <= previous
-	) OR EXISTS (
-		SELECT 1 FROM feed_rebuild_material_events WHERE run_id = $1
-		GROUP BY event_id
-		HAVING count(DISTINCT (material_id, version, revision_id, title, occurred_at)) > 1
-	) OR EXISTS (
-		SELECT 1 FROM feed_rebuild_material_events WHERE run_id = $1 AND revision_id IS NOT NULL
-		GROUP BY material_id, version
-		HAVING count(DISTINCT (revision_id, title, occurred_at)) > 1
-	)`
+var (
+	previewRuns           = table.FeedRebuildPreviewRuns.FromSchema("")
+	previewCatalogStates  = table.FeedRebuildPreviewCatalogState.FromSchema("")
+	previewCatalogCards   = table.FeedRebuildPreviewCatalogCards.FromSchema("")
+	previewMaterialStates = table.FeedRebuildPreviewMaterialState.FromSchema("")
+)
 
-const buildPreviewCatalogState = `
-	INSERT INTO feed_rebuild_preview_catalog_state
-		(run_id, resource_key, catalog_revision, aggregate_version, visible, fence_revision)
-	SELECT DISTINCT ON (aggregate_type, aggregate_id)
-		$1, aggregate_type || ':' || aggregate_id::text, revision, aggregate_version, title IS NOT NULL,
-		max(CASE WHEN title IS NULL OR scope_reset THEN revision ELSE 0 END)
-			OVER (PARTITION BY aggregate_type, aggregate_id)
-	FROM feed_rebuild_catalog_changes
-	WHERE run_id = $1
-	ORDER BY aggregate_type, aggregate_id, revision DESC`
+func startFeedPreview(run pg.StringExpression) pg.InsertStatement {
+	p, c, s, r := previewRuns, catalogRuns, materialRuns, materialReplay
+	source := c.INNER_JOIN(s, c.RunID.EQ(s.RunID)).INNER_JOIN(r, c.RunID.EQ(r.RunID))
 
-const buildPreviewCatalogCards = `
-	WITH cards AS (
-		SELECT DISTINCT ON (aggregate_type, aggregate_id, event_type)
-			aggregate_type || ':' || aggregate_id::text AS resource_key,
-			aggregate_id, event_type, actor_user_id, occurred_at, title, revision, ancestors
-		FROM feed_rebuild_catalog_changes
-		WHERE run_id = $1 AND title IS NOT NULL
-		ORDER BY aggregate_type, aggregate_id, event_type, revision DESC
-	)
-	INSERT INTO feed_rebuild_preview_catalog_cards
-		(run_id, event_key, kind, id, actor_user_id, occurred_at, title, text, href, catalog_revision, visibility_keys)
-	SELECT $1, c.resource_key, rendering.kind, COALESCE(live.id, gen_random_uuid()), c.actor_user_id,
-		c.occurred_at, rendering.title_prefix || c.title, c.title, rendering.href_prefix || c.aggregate_id::text,
-		c.revision, array_prepend(c.resource_key, c.ancestors)
-	FROM cards AS c
-	JOIN jsonb_to_recordset($2::jsonb) AS rendering
-		(event_type text, kind text, title_prefix text, href_prefix text) USING (event_type)
-	LEFT JOIN feed_items AS live ON live.source = 'catalog' AND live.event_key = c.resource_key AND live.kind = rendering.kind`
+	return p.INSERT(p.RunID, p.CatalogWatermark, p.MaterialWatermark).
+		QUERY(source.SELECT(c.RunID, c.Watermark, s.Watermark).
+			WHERE(c.RunID.EQ(run).AND(c.Through.EQ(c.Watermark)).AND(s.Complete).AND(r.Position.EQ(r.Target)))).
+		ON_CONFLICT(p.RunID).DO_NOTHING()
+}
 
-const buildPreviewMaterial = `
-	WITH stream AS (
-		SELECT material_id, version, CASE WHEN NOT tombstone THEN revision_id END AS revision_id,
-			CASE WHEN NOT tombstone THEN $2 || title END AS title, occurred_at
-		FROM feed_rebuild_material_rows WHERE run_id = $1
-		UNION ALL
-		SELECT material_id, version, revision_id, title, occurred_at
-		FROM feed_rebuild_material_events WHERE run_id = $1
-	), newest AS (
-		SELECT DISTINCT ON (material_id) material_id, version, revision_id, title, occurred_at
-		FROM stream
-		ORDER BY material_id, version DESC, (revision_id IS NULL) DESC, occurred_at DESC NULLS LAST
-	)
-	INSERT INTO feed_rebuild_preview_material_state (run_id, material_id, id, version, revision_id, title, occurred_at)
-	SELECT $1, n.material_id, COALESCE(live.id, gen_random_uuid()), n.version, n.revision_id, n.title, n.occurred_at
-	FROM newest AS n LEFT JOIN feed_material_state AS live USING (material_id)`
+func feedPreviewInputConflict(run pg.StringExpression) pg.SelectStatement {
+	c, m := catalogChanges, materialEvents
+	previousVersion := pg.LAG(c.AggregateVersion).OVER(pg.PARTITION_BY(c.AggregateType, c.AggregateID).
+		ORDER_BY(c.Revision.ASC()))
+	versions := c.SELECT(c.AggregateVersion, previousVersion.AS("previous")).
+		WHERE(c.RunID.EQ(run)).AsTable("versions")
+	catalogConflict := versions.SELECT(pg.Int32(1)).
+		WHERE(c.AggregateVersion.From(versions).LT_EQ(pg.IntegerColumn("previous").From(versions)))
+	eventConflict := m.SELECT(pg.Int32(1)).WHERE(m.RunID.EQ(run)).
+		GROUP_BY(m.EventID).
+		HAVING(countDistinctRow(m.MaterialID, m.Version, m.RevisionID, m.Title, m.OccurredAt).GT(pg.Int64(1)))
+	versionConflict := m.SELECT(pg.Int32(1)).WHERE(m.RunID.EQ(run).AND(m.RevisionID.IS_NOT_NULL())).
+		GROUP_BY(m.MaterialID, m.Version).
+		HAVING(countDistinctRow(m.RevisionID, m.Title, m.OccurredAt).GT(pg.Int64(1)))
 
-const compareFeedPreview = `
-	WITH live AS (
-		SELECT 'catalog' AS source, f.event_key, f.kind, f.id, f.occurred_at, f.title, f.text, f.href, f.actor_user_id
-		FROM feed_items f WHERE f.source = 'catalog' AND ` + publicFeedFilter + `
-		UNION ALL
-		SELECT 'material', material_id::text, 'material.published', id, occurred_at, title, '',
-			'/materials/' || material_id::text, NULL::uuid
-		FROM feed_material_state WHERE ` + publicMaterialFilter + `
-	), preview AS (
-		SELECT 'catalog' AS source, c.event_key, c.kind, c.id, c.occurred_at, c.title, c.text, c.href, c.actor_user_id
-		FROM feed_rebuild_preview_catalog_cards c WHERE c.run_id = $1 AND NOT EXISTS (
-			SELECT 1 FROM unnest(c.visibility_keys) AS key(resource_key)
-			JOIN feed_rebuild_preview_catalog_state v USING (resource_key)
-			WHERE v.run_id = $1 AND v.fence_revision > 0 AND v.fence_revision > c.catalog_revision
-		)
-		UNION ALL
-		SELECT 'material', material_id::text, 'material.published', id, occurred_at, title, '',
-			'/materials/' || material_id::text, NULL::uuid
-		FROM feed_rebuild_preview_material_state
-		WHERE run_id = $1 AND revision_id IS NOT NULL AND occurred_at IS NOT NULL
-	), card_diff AS (
-		SELECT count(*) FILTER (WHERE p.source = 'catalog') AS catalog_cards,
-			count(*) FILTER (WHERE p.source = 'material') AS material_cards,
-			count(*) FILTER (WHERE p.id IS NULL) AS only_live,
-			count(*) FILTER (WHERE live.id IS NULL) AS only_preview,
-			count(*) FILTER (WHERE p.id IS NOT NULL AND live.id IS NOT NULL
-				AND (p.id, p.occurred_at) IS DISTINCT FROM (live.id, live.occurred_at)) AS different_sort_keys,
-			count(*) FILTER (WHERE p.id IS NOT NULL AND live.id IS NOT NULL
-				AND (p.title, p.text, p.href, p.actor_user_id) IS DISTINCT FROM
-					(live.title, live.text, live.href, live.actor_user_id)) AS different_fields
-		FROM preview p FULL JOIN live USING (source, event_key, kind)
-	), catalog_diff AS (
-		SELECT count(*) AS conflicts
-		FROM (SELECT * FROM feed_rebuild_preview_catalog_state WHERE run_id = $1) AS p
-		FULL JOIN feed_catalog_visibility AS live USING (resource_key)
-		WHERE (p.catalog_revision, p.aggregate_version, p.visible, p.fence_revision) IS DISTINCT FROM
-			(live.catalog_revision, live.aggregate_version, live.visible, live.fence_revision)
-	), material_diff AS (
-		SELECT count(*) FILTER (WHERE p.revision_id IS NOT NULL AND p.occurred_at IS NULL) AS unresolved_dates,
-			count(*) FILTER (WHERE (p.version, p.revision_id) IS DISTINCT FROM (live.aggregate_version, live.revision_id)) AS conflicts
-		FROM (SELECT * FROM feed_rebuild_preview_material_state WHERE run_id = $1) AS p
-		FULL JOIN feed_material_state AS live USING (material_id)
-	)
-	SELECT r.catalog_watermark, r.material_watermark,
-		card_diff.catalog_cards, card_diff.material_cards, card_diff.only_live, card_diff.only_preview,
-		card_diff.different_sort_keys, card_diff.different_fields, catalog_diff.conflicts, material_diff.conflicts,
-		material_diff.unresolved_dates, ` + materialQuarantineHold + `
-	FROM feed_rebuild_preview_runs r CROSS JOIN card_diff CROSS JOIN catalog_diff CROSS JOIN material_diff
-	WHERE r.run_id = $1`
+	return pg.SELECT(pg.OR(pg.EXISTS(catalogConflict), pg.EXISTS(eventConflict), pg.EXISTS(versionConflict)))
+}
+
+func countDistinctRow(columns ...pg.Expression) pg.IntegerExpression {
+	// Jet не предоставляет DISTINCT для аргумента агрегата.
+	return pg.COUNT(pg.CustomExpression(pg.Token("DISTINCT"), pg.WRAP(columns...)))
+}
+
+func catalogResourceKey(aggregateType, aggregateID pg.StringExpression) pg.StringExpression {
+	return aggregateType.CONCAT(pg.Text(":")).CONCAT(pg.CAST(aggregateID).AS_TEXT())
+}
+
+func buildPreviewCatalogState(run pg.StringExpression) pg.InsertStatement {
+	p, c := previewCatalogStates, catalogChanges
+	fence := pg.CASE().WHEN(c.Title.IS_NULL().OR(c.ScopeReset)).THEN(c.Revision).ELSE(zeroLiteral)
+	latestFence := pg.MAXi(pg.IntExp(fence)).OVER(pg.PARTITION_BY(c.AggregateType, c.AggregateID))
+	rows := c.SELECT(run, catalogResourceKey(c.AggregateType, c.AggregateID), c.Revision, c.AggregateVersion,
+		c.Title.IS_NOT_NULL(), latestFence).
+		DISTINCT(c.AggregateType, c.AggregateID).
+		WHERE(c.RunID.EQ(run)).
+		ORDER_BY(c.AggregateType.ASC(), c.AggregateID.ASC(), c.Revision.DESC())
+
+	return p.INSERT(p.RunID, p.ResourceKey, p.CatalogRevision, p.AggregateVersion, p.Visible, p.FenceRevision).QUERY(rows)
+}
+
+func buildPreviewCatalogCards(run pg.StringExpression, rendering []byte) pg.InsertStatement {
+	p, c, f := previewCatalogCards, catalogChanges, feedItems
+	cards := c.SELECT(catalogResourceKey(c.AggregateType, c.AggregateID).AS("resource_key"), c.AggregateID,
+		c.EventType, c.ActorUserID, c.OccurredAt, c.Title, c.Revision, c.Ancestors).
+		DISTINCT(c.AggregateType, c.AggregateID, c.EventType).
+		WHERE(c.RunID.EQ(run).AND(c.Title.IS_NOT_NULL())).
+		ORDER_BY(c.AggregateType.ASC(), c.AggregateID.ASC(), c.EventType.ASC(), c.Revision.DESC()).
+		AsTable("cards")
+	r := jsonRecordset(rendering, "event_type text, kind text, title_prefix text, href_prefix text")
+	kind := pg.StringColumn("kind").From(r)
+	titlePrefix := pg.StringColumn("title_prefix").From(r)
+	hrefPrefix := pg.StringColumn("href_prefix").From(r)
+	key := pg.StringColumn("resource_key").From(cards)
+	title := c.Title.From(cards)
+	from := cards.INNER_JOIN(r, c.EventType.From(cards).EQ(pg.StringColumn("event_type").From(r))).
+		LEFT_JOIN(f, f.Source.EQ(catalogSource).AND(f.EventKey.EQ(key)).AND(f.Kind.EQ(kind)))
+	rows := from.SELECT(run, key, kind, pg.COALESCE(f.ID, pg.Func("gen_random_uuid")),
+		c.ActorUserID.From(cards), c.OccurredAt.From(cards), titlePrefix.CONCAT(title), title,
+		hrefPrefix.CONCAT(pg.CAST(c.AggregateID.From(cards)).AS_TEXT()), c.Revision.From(cards),
+		pg.ARRAY_PREPEND[pg.StringExpression](key, c.Ancestors.From(cards)))
+
+	return p.INSERT(p.RunID, p.EventKey, p.Kind, p.ID, p.ActorUserID, p.OccurredAt, p.Title, p.Text,
+		p.Href, p.CatalogRevision, p.VisibilityKeys).QUERY(rows)
+}
+
+func buildPreviewMaterial(run pg.StringExpression) pg.InsertStatement {
+	p, s, e, live := previewMaterialStates, materialRows, materialEvents, materialStates
+	revision := pg.CASE().WHEN(pg.NOT(s.Tombstone)).THEN(s.RevisionID)
+	title := pg.CASE().WHEN(pg.NOT(s.Tombstone)).THEN(pg.Text(domain.MaterialCardTitlePrefix).CONCAT(s.Title))
+	snapshot := s.SELECT(s.MaterialID, s.Version, revision.AS("revision_id"), title.AS("title"), s.OccurredAt).
+		WHERE(s.RunID.EQ(run))
+	events := e.SELECT(e.MaterialID, e.Version, e.RevisionID, e.Title, e.OccurredAt).WHERE(e.RunID.EQ(run))
+	stream := pg.UNION_ALL(snapshot, events).AsTable("stream")
+	id, version, date := s.MaterialID.From(stream), s.Version.From(stream), s.OccurredAt.From(stream)
+	revisionID := pg.StringColumn("revision_id").From(stream)
+	streamTitle := pg.StringColumn("title").From(stream)
+	newest := stream.SELECT(id, version, revisionID, streamTitle, date).
+		DISTINCT(id).
+		ORDER_BY(id.ASC(), version.DESC(), revisionID.IS_NULL().DESC(), date.DESC().NULLS_LAST()).
+		AsTable("newest")
+	newestID := id.From(newest)
+	rows := newest.LEFT_JOIN(live, newestID.EQ(live.MaterialID)).
+		SELECT(run, newestID, pg.COALESCE(live.ID, pg.Func("gen_random_uuid")), version.From(newest),
+			revisionID.From(newest), streamTitle.From(newest), date.From(newest))
+
+	return p.INSERT(p.RunID, p.MaterialID, p.ID, p.Version, p.RevisionID, p.Title, p.OccurredAt).QUERY(rows)
+}
+
+type previewCards struct {
+	table                    pg.CommonTableExpression
+	source, key, kind, id    pg.ColumnString
+	title, text, href, actor pg.ColumnString
+	date                     pg.ColumnTimestampz
+}
+
+func previewCardSet(name string, catalog, material pg.SelectStatement) previewCards {
+	c := previewCards{
+		source: pg.StringColumn("source"), key: pg.StringColumn("event_key"), kind: pg.StringColumn("kind"),
+		id: pg.StringColumn("id"), title: pg.StringColumn("title"), text: pg.StringColumn("text"),
+		href: pg.StringColumn("href"), actor: pg.StringColumn("actor_user_id"), date: pg.TimestampzColumn("occurred_at"),
+	}
+	c.table = pg.CTE(name, c.source, c.key, c.kind, c.id, c.date, c.title, c.text, c.href, c.actor).
+		AS(pg.UNION_ALL(catalog, material))
+
+	return c
+}
+
+func livePreviewCards() previewCards {
+	f, m := feedItems, materialStates
+	catalog := f.SELECT(f.Source, f.EventKey, f.Kind, f.ID, f.OccurredAt, f.Title, f.Text, f.Href, f.ActorUserID).
+		WHERE(f.Source.EQ(catalogSource).AND(publicFeedItems()))
+	material := m.SELECT(materialSource, pg.CAST(m.MaterialID).AS_TEXT(), materialKind, m.ID, m.OccurredAt, m.Title,
+		emptyText, materialHref(m.MaterialID), pg.CAST(pg.NULL).AS_UUID()).WHERE(publicMaterialItems())
+
+	return previewCardSet("live", catalog, material)
+}
+
+func stagedPreviewCards(run pg.StringExpression) previewCards {
+	c, v, m := previewCatalogCards, previewCatalogStates, previewMaterialStates
+	fence := v.SELECT(pg.Int32(1)).
+		WHERE(v.RunID.EQ(run).AND(v.ResourceKey.EQ(pg.ANY(c.VisibilityKeys))).
+			AND(v.FenceRevision.GT(zeroLiteral)).AND(v.FenceRevision.GT(c.CatalogRevision)))
+	catalog := c.SELECT(pg.CAST(catalogSource).AS_TEXT(), c.EventKey, c.Kind, c.ID, c.OccurredAt, c.Title,
+		c.Text, c.Href, c.ActorUserID).WHERE(c.RunID.EQ(run).AND(pg.NOT(pg.EXISTS(fence))))
+	material := m.SELECT(materialSource, pg.CAST(m.MaterialID).AS_TEXT(), materialKind, m.ID, m.OccurredAt, m.Title,
+		emptyText, materialHref(m.MaterialID), pg.CAST(pg.NULL).AS_UUID()).
+		WHERE(m.RunID.EQ(run).AND(m.RevisionID.IS_NOT_NULL()).AND(m.OccurredAt.IS_NOT_NULL()))
+
+	return previewCardSet("preview", catalog, material)
+}
+
+func countWhere(condition pg.BoolExpression) pg.Expression {
+	// Jet не предоставляет FILTER для агрегата.
+	return pg.CustomExpression(pg.COUNT(pg.STAR), pg.Token("FILTER (WHERE"), condition, pg.Token(")"))
+}
+
+func previewCardDiff(p, l previewCards) pg.SelectTable {
+	common := p.id.IS_NOT_NULL().AND(l.id.IS_NOT_NULL())
+	diffSort := pg.WRAP(p.id, p.date).IS_DISTINCT_FROM(pg.WRAP(l.id, l.date))
+	diffFields := pg.WRAP(p.title, p.text, p.href, p.actor).IS_DISTINCT_FROM(pg.WRAP(l.title, l.text, l.href, l.actor))
+	match := p.source.EQ(l.source).AND(p.key.EQ(l.key)).AND(p.kind.EQ(l.kind))
+
+	return p.table.FULL_JOIN(l.table, match).
+		SELECT(countWhere(p.source.EQ(catalogSource)).AS("catalog_cards"), countWhere(p.source.EQ(materialSource)).AS("material_cards"),
+			countWhere(p.id.IS_NULL()).AS("only_live"), countWhere(l.id.IS_NULL()).AS("only_preview"),
+			countWhere(common.AND(diffSort)).AS("different_sort_keys"), countWhere(common.AND(diffFields)).AS("different_fields")).
+		AsTable("card_diff")
+}
+
+func previewCatalogDiff(run pg.StringExpression) pg.SelectTable {
+	p, l := previewCatalogStates, catalogStates
+	state := p.SELECT(p.ResourceKey, p.CatalogRevision, p.AggregateVersion, p.Visible, p.FenceRevision).
+		WHERE(p.RunID.EQ(run)).AsTable("catalog_preview")
+	current := pg.WRAP(p.CatalogRevision.From(state), p.AggregateVersion.From(state), p.Visible.From(state), p.FenceRevision.From(state))
+	live := pg.WRAP(l.CatalogRevision, l.AggregateVersion, l.Visible, l.FenceRevision)
+
+	return state.FULL_JOIN(l, p.ResourceKey.From(state).EQ(l.ResourceKey)).
+		SELECT(pg.COUNT(pg.STAR).AS("conflicts")).WHERE(current.IS_DISTINCT_FROM(live)).AsTable("catalog_diff")
+}
+
+func previewMaterialDiff(run pg.StringExpression) pg.SelectTable {
+	p, l := previewMaterialStates, materialStates
+	state := p.SELECT(p.MaterialID, p.RevisionID, p.OccurredAt, p.Version).WHERE(p.RunID.EQ(run)).AsTable("material_preview")
+	revision := p.RevisionID.From(state)
+	unresolved := revision.IS_NOT_NULL().AND(p.OccurredAt.From(state).IS_NULL())
+	diff := pg.WRAP(p.Version.From(state), revision).IS_DISTINCT_FROM(pg.WRAP(l.AggregateVersion, l.RevisionID))
+
+	return state.FULL_JOIN(l, p.MaterialID.From(state).EQ(l.MaterialID)).
+		SELECT(countWhere(unresolved).AS("unresolved_dates"), countWhere(diff).AS("conflicts")).AsTable("material_diff")
+}
+
+func compareFeedPreview(run pg.StringExpression) pg.Statement {
+	r := previewRuns
+	live, preview := livePreviewCards(), stagedPreviewCards(run)
+	cards, catalog, material := previewCardDiff(preview, live), previewCatalogDiff(run), previewMaterialDiff(run)
+	stmt := r.CROSS_JOIN(cards).CROSS_JOIN(catalog).CROSS_JOIN(material).
+		SELECT(r.CatalogWatermark, r.MaterialWatermark, pg.IntegerColumn("catalog_cards").From(cards),
+			pg.IntegerColumn("material_cards").From(cards), pg.IntegerColumn("only_live").From(cards),
+			pg.IntegerColumn("only_preview").From(cards), pg.IntegerColumn("different_sort_keys").From(cards),
+			pg.IntegerColumn("different_fields").From(cards), pg.IntegerColumn("conflicts").From(catalog),
+			pg.IntegerColumn("conflicts").From(material), pg.IntegerColumn("unresolved_dates").From(material),
+			hasMaterialQuarantine()).
+		WHERE(r.RunID.EQ(run))
+
+	return pg.WITH(live.table, preview.table)(stmt)
+}

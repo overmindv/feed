@@ -29,11 +29,3 @@ func materialChangeStatement(change domain.MaterialChange) activityStatement {
 
 	return activityStatement{name: "apply material change", stmt: pg.WITH(received)(insert)}
 }
-
-const materialQuarantineHold = `EXISTS (
-		SELECT 1 FROM feed_event_quarantine
-		WHERE source = 'material' AND replayed_at IS NULL
-			AND reason IN ('invalid_json', 'too_large', 'invalid_material')
-	)`
-
-const publicMaterialFilter = `revision_id IS NOT NULL AND NOT ` + materialQuarantineHold

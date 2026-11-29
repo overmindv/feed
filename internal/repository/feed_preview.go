@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	pg "github.com/go-jet/jet/v2/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/overmindv/feed/internal/domain"
 )
@@ -33,20 +34,21 @@ type FeedPreviewReport struct {
 
 func (r *Postgres) CompareFeedPreview(ctx context.Context, id string) (FeedPreviewReport, error) {
 	var report FeedPreviewReport
+	run := pg.Text(id)
 	err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
 		if _, execErr := tx.Exec(ctx, "SET LOCAL work_mem = '16MB'"); execErr != nil {
 			return fmt.Errorf("bound projection comparison memory: %w", execErr)
 		}
-		tag, insertErr := tx.Exec(ctx, startFeedPreview, id)
+		tag, insertErr := exec(ctx, tx, startFeedPreview(run))
 		if insertErr != nil {
 			return fmt.Errorf("start Feed preview: %w", insertErr)
 		}
 		if tag.RowsAffected() != 0 {
-			if buildErr := buildFeedPreview(ctx, tx, id); buildErr != nil {
+			if buildErr := buildFeedPreview(ctx, tx, run); buildErr != nil {
 				return buildErr
 			}
 		}
-		readErr := tx.QueryRow(ctx, compareFeedPreview, id).Scan(
+		readErr := queryRow(ctx, tx, compareFeedPreview(run)).Scan(
 			&report.CatalogWatermark, &report.MaterialWatermark, &report.CatalogCards, &report.MaterialCards,
 			&report.OnlyLive, &report.OnlyPreview, &report.DifferentSortKeys, &report.DifferentFields,
 			&report.DifferentCatalogStates, &report.DifferentMaterialStates, &report.UnresolvedMaterialDates,
@@ -71,9 +73,9 @@ func (r *Postgres) CompareFeedPreview(ctx context.Context, id string) (FeedPrevi
 	return report, nil
 }
 
-func buildFeedPreview(ctx context.Context, tx pgx.Tx, id string) error {
+func buildFeedPreview(ctx context.Context, tx pgx.Tx, run pg.StringExpression) error {
 	var conflict bool
-	if err := tx.QueryRow(ctx, feedPreviewInputConflict, id).Scan(&conflict); err != nil {
+	if err := queryRow(ctx, tx, feedPreviewInputConflict(run)).Scan(&conflict); err != nil {
 		return fmt.Errorf("validate Feed preview sources: %w", err)
 	}
 	if conflict {
@@ -83,13 +85,13 @@ func buildFeedPreview(ctx context.Context, tx pgx.Tx, id string) error {
 	if err != nil {
 		return err
 	}
-	if _, writeErr := tx.Exec(ctx, buildPreviewCatalogState, id); writeErr != nil {
+	if _, writeErr := exec(ctx, tx, buildPreviewCatalogState(run)); writeErr != nil {
 		return fmt.Errorf("build catalog preview state: %w", writeErr)
 	}
-	if _, writeErr := tx.Exec(ctx, buildPreviewCatalogCards, id, rendering); writeErr != nil {
+	if _, writeErr := exec(ctx, tx, buildPreviewCatalogCards(run, rendering)); writeErr != nil {
 		return fmt.Errorf("build catalog preview cards: %w", writeErr)
 	}
-	if _, writeErr := tx.Exec(ctx, buildPreviewMaterial, id, domain.MaterialCardTitlePrefix); writeErr != nil {
+	if _, writeErr := exec(ctx, tx, buildPreviewMaterial(run)); writeErr != nil {
 		return fmt.Errorf("build Content preview state: %w", writeErr)
 	}
 

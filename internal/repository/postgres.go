@@ -71,15 +71,6 @@ func nullableUUID(value string) pg.StringExpression {
 	return uuidParam(value)
 }
 
-const publicFeedFilter = `
-		(f.source <> 'catalog' OR f.catalog_revision IS NOT NULL)
-		  AND NOT EXISTS (
-		    SELECT 1 FROM feed_catalog_visibility AS visibility
-		    WHERE visibility.resource_key = ANY(f.visibility_keys)
-		      AND visibility.fence_revision > 0
-		      AND visibility.fence_revision > f.catalog_revision
-		  )`
-
 func feedItemsQuery(materialActivity bool, limit, offset int) pg.SelectStatement {
 	f, m := feedItems, materialStates
 	feed := f.SELECT(f.ID, f.Source, f.EventKey, f.Kind, actorText(f.ActorUserID),
