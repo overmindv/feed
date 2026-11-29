@@ -42,9 +42,3 @@ const materialQuarantineHold = `EXISTS (
 	)`
 
 const publicMaterialFilter = `revision_id IS NOT NULL AND NOT ` + materialQuarantineHold
-
-const materialFeedRows = `
-	SELECT id, 'material', material_id::text, 'material.published', '',
-		'material', material_id::text, occurred_at, title, '',
-		'/materials/' || material_id::text, '{}'::jsonb
-	FROM feed_material_state WHERE ` + publicMaterialFilter
