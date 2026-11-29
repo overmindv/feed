@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 
+	pg "github.com/go-jet/jet/v2/postgres"
+
 	"github.com/overmindv/feed/internal/domain"
 )
 
@@ -13,26 +15,19 @@ func (r activityWriter) ApplyMaterialChange(ctx context.Context, change domain.M
 }
 
 func materialChangeStatement(change domain.MaterialChange) activityStatement {
-	return activityStatement{name: "apply material change", query: `
-		WITH received AS (
-			INSERT INTO feed_event_inbox (source, event_id)
-			VALUES ('material', $2::uuid)
-			ON CONFLICT DO NOTHING
-			RETURNING 1
-		)
-		INSERT INTO feed_material_state AS current (material_id, aggregate_version, revision_id, title, occurred_at)
-		SELECT $1::uuid, $3::bigint, $4::uuid, NULLIF($5::text, ''), $6::timestamptz FROM received
-		ON CONFLICT (material_id) DO UPDATE SET
-			aggregate_version = EXCLUDED.aggregate_version,
-			revision_id = EXCLUDED.revision_id,
-			title = EXCLUDED.title,
-			occurred_at = EXCLUDED.occurred_at
-		WHERE current.aggregate_version < EXCLUDED.aggregate_version
-			OR (current.aggregate_version = EXCLUDED.aggregate_version
-				AND current.revision_id IS NOT NULL AND EXCLUDED.revision_id IS NULL)`, args: []any{
-		change.MaterialID, change.EventID, change.AggregateVersion, nullableUUID(change.RevisionID), change.Title, change.OccurredAt,
-	},
-	}
+	m := materialStates.AS("current")
+	received := receiveEvent(materialSource, uuidParam(change.EventID), false)
+	e := m.EXCLUDED
+	insert := m.INSERT(m.MaterialID, m.AggregateVersion, m.RevisionID, m.Title, m.OccurredAt).
+		QUERY(received.SELECT(uuidParam(change.MaterialID), pg.Int64(change.AggregateVersion),
+			nullableUUID(change.RevisionID), pg.NULLIF(pg.Text(change.Title), emptyText), timestampParam(change.OccurredAt))).
+		ON_CONFLICT(m.MaterialID).DO_UPDATE(pg.SET(
+		m.AggregateVersion.SET(e.AggregateVersion), m.RevisionID.SET(e.RevisionID), m.Title.SET(e.Title), m.OccurredAt.SET(e.OccurredAt),
+	).WHERE(m.AggregateVersion.LT(e.AggregateVersion).OR(
+		m.AggregateVersion.EQ(e.AggregateVersion).AND(m.RevisionID.IS_NOT_NULL()).AND(e.RevisionID.IS_NULL()),
+	)))
+
+	return activityStatement{name: "apply material change", stmt: pg.WITH(received)(insert)}
 }
 
 const materialQuarantineHold = `EXISTS (

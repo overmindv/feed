@@ -49,31 +49,26 @@ func taskPublicationStatement(publication domain.TaskPublication) activityStatem
 		eventKey = "event:" + publication.EventID
 	}
 
-	return activityStatement{name: "apply task publication", query: `
-		WITH received AS (
-			INSERT INTO feed_event_inbox (source,event_id)
-			SELECT 'task', $1::uuid WHERE $1::uuid IS NOT NULL
-			ON CONFLICT DO NOTHING
-			RETURNING 1
-		)
-		INSERT INTO feed_items
-			(source, event_key, kind, actor_user_id, aggregate_type, aggregate_id,
-			 occurred_at, title, text, href, raw_payload)
-		SELECT 'task', $2, 'task.published', NULL, 'task', $3, $4, $5, '', $6, $7::jsonb
-		WHERE $1::uuid IS NULL OR EXISTS (SELECT 1 FROM received)
-		ON CONFLICT (source, event_key, kind) DO NOTHING`, args: []any{
-		nullableUUID(publication.EventID), eventKey, item.AggregateID, item.OccurredAt, item.Title, item.Href, item.RawPayload,
-	},
-	}
+	f := feedItems
+	source, id := pg.Text("task"), nullableUUID(publication.EventID)
+	received := receiveEvent(source, id, true)
+	insert := f.INSERT(f.Source, f.EventKey, f.Kind, f.ActorUserID, f.AggregateType, f.AggregateID,
+		f.OccurredAt, f.Title, f.Text, f.Href, f.RawPayload).
+		QUERY(pg.SELECT(source, pg.Text(eventKey), pg.Text("task.published"), pg.CAST(pg.NULL).AS_UUID(),
+			source, pg.Text(item.AggregateID), timestampParam(item.OccurredAt), pg.Text(item.Title), emptyText,
+			pg.Text(item.Href), jsonbParam(item.RawPayload)).WHERE(eventAccepted(id, received))).
+		ON_CONFLICT(f.Source, f.EventKey, f.Kind).DO_NOTHING()
+
+	return activityStatement{name: "apply task publication", stmt: pg.WITH(received)(insert)}
 }
 
 // nullableUUID сохраняет отсутствие необязательного UUID.
-func nullableUUID(value string) any {
+func nullableUUID(value string) pg.StringExpression {
 	if value == "" {
-		return nil
+		return pg.CAST(pg.NULL).AS_UUID()
 	}
 
-	return value
+	return uuidParam(value)
 }
 
 const publicFeedFilter = `

@@ -1,9 +1,12 @@
 package repository
 
 import (
+	"context"
 	"time"
 
 	pg "github.com/go-jet/jet/v2/postgres"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/overmindv/feed/internal/adapter/postgres/generated/table"
 )
 
@@ -12,6 +15,8 @@ var (
 	catalogStates  = table.FeedCatalogVisibility.FromSchema("")
 	materialStates = table.FeedMaterialState.FromSchema("")
 	rejections     = table.FeedEventQuarantine.FromSchema("")
+	eventInbox     = table.FeedEventInbox.FromSchema("")
+	deliveryHeads  = table.FeedActivityDeliveryHeads.FromSchema("")
 
 	// Предикаты частичных индексов должны быть видны и generic plan PostgreSQL.
 	catalogSource  = pg.NewEnumValue("catalog")
@@ -22,6 +27,28 @@ var (
 	emptyPayload = jsonbParam([]byte("{}"))
 	materialKind = pg.Text("material.published")
 )
+
+type sqlStatement interface {
+	Sql() (string, []any)
+}
+
+func queryRow(ctx context.Context, db interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, stmt sqlStatement) pgx.Row {
+	sql, args := stmt.Sql()
+
+	return db.QueryRow(ctx, sql, args...)
+}
+
+func exec(ctx context.Context, db sqlExecutor, stmt sqlStatement) (pgconn.CommandTag, error) {
+	sql, args := stmt.Sql()
+
+	return db.Exec(ctx, sql, args...)
+}
+
+func scalar(stmt pg.SelectStatement) pg.Expression {
+	return pg.CustomExpression(pg.Token("("), stmt, pg.Token(")"))
+}
 
 func uuidParam(value string) pg.StringExpression {
 	return pg.RawString("#id::uuid", pg.RawArgs{"#id": value})
