@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	pg "github.com/go-jet/jet/v2/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/overmindv/feed/internal/rebuild"
 )
@@ -14,9 +15,9 @@ var ErrTaskRebuildAdvanced = errors.New("tasks rebuild checkpoint changed; resum
 
 func (r *Postgres) LoadTaskCheckpoint(ctx context.Context, id string) (rebuild.TaskCheckpoint, bool, error) {
 	var checkpoint rebuild.TaskCheckpoint
-	err := r.pool.QueryRow(ctx,
-		"SELECT watermark, through FROM feed_rebuild_task_runs WHERE run_id = $1", id,
-	).Scan(&checkpoint.Watermark, &checkpoint.Through)
+	runs := taskRuns
+	stmt := runs.SELECT(runs.Watermark, runs.Through).WHERE(runs.RunID.EQ(pg.Text(id)))
+	err := queryRow(ctx, r.pool, stmt).Scan(&checkpoint.Watermark, &checkpoint.Through)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return checkpoint, false, nil
 	}
@@ -29,16 +30,16 @@ func (r *Postgres) LoadTaskCheckpoint(ctx context.Context, id string) (rebuild.T
 
 func (r *Postgres) SaveTaskPage(ctx context.Context, id string, after int64, page rebuild.TaskPage) error {
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO feed_rebuild_task_runs (run_id, watermark) VALUES ($1, $2)
-			ON CONFLICT (run_id) DO NOTHING`, id, page.Watermark); err != nil {
+		runs := taskRuns
+		match := runs.RunID.EQ(pg.Text(id))
+		create := runs.INSERT(runs.RunID, runs.Watermark).VALUES(id, page.Watermark).ON_CONFLICT(runs.RunID).DO_NOTHING()
+		if _, err := exec(ctx, tx, create); err != nil {
 			return fmt.Errorf("create Tasks rebuild checkpoint: %w", err)
 		}
 
 		var checkpoint rebuild.TaskCheckpoint
-		if err := tx.QueryRow(ctx, `
-			SELECT watermark, through FROM feed_rebuild_task_runs WHERE run_id = $1 FOR UPDATE`, id,
-		).Scan(&checkpoint.Watermark, &checkpoint.Through); err != nil {
+		lock := runs.SELECT(runs.Watermark, runs.Through).WHERE(match).FOR(pg.UPDATE())
+		if err := queryRow(ctx, tx, lock).Scan(&checkpoint.Watermark, &checkpoint.Through); err != nil {
 			return fmt.Errorf("lock Tasks rebuild checkpoint: %w", err)
 		}
 		if checkpoint.Watermark != page.Watermark || checkpoint.Through != after {
@@ -50,12 +51,12 @@ func (r *Postgres) SaveTaskPage(ctx context.Context, id string, after int64, pag
 			if err != nil {
 				return fmt.Errorf("encode Tasks rebuild page: %w", err)
 			}
-			if _, writeErr := tx.Exec(ctx, stageTaskChanges, id, payload); writeErr != nil {
+			if _, writeErr := exec(ctx, tx, stageTaskChanges(id, payload)); writeErr != nil {
 				return fmt.Errorf("write Tasks rebuild page: %w", writeErr)
 			}
 		}
-		if _, err := tx.Exec(ctx, "UPDATE feed_rebuild_task_runs SET through = $2 WHERE run_id = $1",
-			id, page.Through); err != nil {
+		advance := runs.UPDATE(runs.Through).SET(page.Through).WHERE(match)
+		if _, err := exec(ctx, tx, advance); err != nil {
 			return fmt.Errorf("advance Tasks rebuild checkpoint: %w", err)
 		}
 
@@ -63,13 +64,16 @@ func (r *Postgres) SaveTaskPage(ctx context.Context, id string, after int64, pag
 	})
 }
 
-const stageTaskChanges = `
-	INSERT INTO feed_rebuild_task_changes
-		(run_id, revision, event_id, event_type, occurred_at, task_id,
-		 task_version_id, title, topic_id, task_type, difficulty)
-	SELECT $1, revision, event_id, event_type, occurred_at, task_id,
-	       task_version_id, title, topic_id, task_type, difficulty
-	FROM jsonb_to_recordset($2::jsonb) AS entry (
-		revision bigint, event_id uuid, event_type text, occurred_at timestamptz, task_id uuid,
-		task_version_id uuid, title text, topic_id uuid, task_type text, difficulty text
-	)`
+func stageTaskChanges(id string, payload []byte) pg.InsertStatement {
+	t := taskChanges
+	input := jsonRecordset(payload, `revision bigint, event_id uuid, event_type text, occurred_at timestamptz,
+		task_id uuid, task_version_id uuid, title text, topic_id uuid, task_type text, difficulty text`)
+
+	return t.INSERT(t.RunID, t.Revision, t.EventID, t.EventType, t.OccurredAt, t.TaskID, t.TaskVersionID,
+		t.Title, t.TopicID, t.TaskType, t.Difficulty).
+		QUERY(input.SELECT(pg.Text(id), pg.IntegerColumn("revision").From(input), pg.StringColumn("event_id").From(input),
+			pg.StringColumn("event_type").From(input), pg.TimestampzColumn("occurred_at").From(input),
+			pg.StringColumn("task_id").From(input), pg.StringColumn("task_version_id").From(input),
+			pg.StringColumn("title").From(input), pg.StringColumn("topic_id").From(input),
+			pg.StringColumn("task_type").From(input), pg.StringColumn("difficulty").From(input)))
+}

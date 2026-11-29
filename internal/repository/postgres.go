@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math"
 
+	pg "github.com/go-jet/jet/v2/postgres"
+
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/overmindv/feed/internal/domain"
@@ -47,41 +49,51 @@ func taskPublicationStatement(publication domain.TaskPublication) activityStatem
 		eventKey = "event:" + publication.EventID
 	}
 
-	return activityStatement{name: "apply task publication", query: `
-		WITH received AS (
-			INSERT INTO feed_event_inbox (source,event_id)
-			SELECT 'task', $1::uuid WHERE $1::uuid IS NOT NULL
-			ON CONFLICT DO NOTHING
-			RETURNING 1
-		)
-		INSERT INTO feed_items
-			(source, event_key, kind, actor_user_id, aggregate_type, aggregate_id,
-			 occurred_at, title, text, href, raw_payload)
-		SELECT 'task', $2, 'task.published', NULL, 'task', $3, $4, $5, '', $6, $7::jsonb
-		WHERE $1::uuid IS NULL OR EXISTS (SELECT 1 FROM received)
-		ON CONFLICT (source, event_key, kind) DO NOTHING`, args: []any{
-		nullableUUID(publication.EventID), eventKey, item.AggregateID, item.OccurredAt, item.Title, item.Href, item.RawPayload,
-	},
-	}
+	f := feedItems
+	source, id := pg.Text("task"), nullableUUID(publication.EventID)
+	received := receiveEvent(source, id, true)
+	insert := f.INSERT(f.Source, f.EventKey, f.Kind, f.ActorUserID, f.AggregateType, f.AggregateID,
+		f.OccurredAt, f.Title, f.Text, f.Href, f.RawPayload).
+		QUERY(pg.SELECT(source, pg.Text(eventKey), pg.Text("task.published"), pg.CAST(pg.NULL).AS_UUID(),
+			source, pg.Text(item.AggregateID), timestampParam(item.OccurredAt), pg.Text(item.Title), emptyText,
+			pg.Text(item.Href), jsonbParam(item.RawPayload)).WHERE(eventAccepted(id, received))).
+		ON_CONFLICT(f.Source, f.EventKey, f.Kind).DO_NOTHING()
+
+	return activityStatement{name: "apply task publication", stmt: pg.WITH(received)(insert)}
 }
 
 // nullableUUID сохраняет отсутствие необязательного UUID.
-func nullableUUID(value string) any {
+func nullableUUID(value string) pg.StringExpression {
 	if value == "" {
-		return nil
+		return pg.CAST(pg.NULL).AS_UUID()
 	}
 
-	return value
+	return uuidParam(value)
 }
 
-const publicFeedFilter = `
-		(f.source <> 'catalog' OR f.catalog_revision IS NOT NULL)
-		  AND NOT EXISTS (
-		    SELECT 1 FROM feed_catalog_visibility AS visibility
-		    WHERE visibility.resource_key = ANY(f.visibility_keys)
-		      AND visibility.fence_revision > 0
-		      AND visibility.fence_revision > f.catalog_revision
-		  )`
+func feedItemsQuery(materialActivity bool, limit, offset int) pg.SelectStatement {
+	f, m := feedItems, materialStates
+	feed := f.SELECT(f.ID, f.Source, f.EventKey, f.Kind, actorText(f.ActorUserID),
+		f.AggregateType, f.AggregateID, f.OccurredAt, f.Title, f.Text, f.Href, f.RawPayload).
+		WHERE(publicFeedItems())
+	items := feed.AsTable("items")
+	if materialActivity {
+		bound := int64(min(offset, math.MaxInt-limit) + limit)
+		materialID := pg.CAST(m.MaterialID).AS_TEXT()
+		materials := m.SELECT(m.ID, materialSource, materialID, materialKind, emptyText, materialSource,
+			materialID, m.OccurredAt, m.Title, emptyText, materialHref(m.MaterialID), emptyPayload).
+			WHERE(publicMaterialItems()).ORDER_BY(m.OccurredAt.DESC(), m.ID.DESC()).LIMIT(bound)
+		feed.ORDER_BY(f.OccurredAt.DESC(), f.ID.DESC()).LIMIT(bound)
+		items = pg.UNION_ALL(feed, materials).AsTable("items")
+	}
+	id, occurredAt := f.ID.From(items), f.OccurredAt.From(items)
+	actor := pg.StringColumn("actor_user_id").From(items)
+
+	return items.SELECT(pg.CAST(id).AS_TEXT(), f.Source.From(items), f.EventKey.From(items), f.Kind.From(items), actor,
+		f.AggregateType.From(items), f.AggregateID.From(items), occurredAt, f.Title.From(items), f.Text.From(items),
+		f.Href.From(items), f.RawPayload.From(items)).
+		ORDER_BY(occurredAt.DESC(), id.DESC()).LIMIT(int64(limit)).OFFSET(int64(offset))
+}
 
 // ListItems возвращает записи ленты по убыванию времени события.
 func (r *Postgres) ListItems(ctx context.Context, limit, offset int) ([]domain.FeedItem, error) {
@@ -92,22 +104,7 @@ func (r *Postgres) ListItems(ctx context.Context, limit, offset int) ([]domain.F
 		offset = 0
 	}
 
-	const projection = `
-		SELECT f.id, source, event_key, kind, COALESCE(actor_user_id::text, '') AS actor_user_id,
-		       aggregate_type, aggregate_id, occurred_at, title, text, href, raw_payload
-		FROM feed_items f WHERE ` + publicFeedFilter
-	const columns = `SELECT id::text, source, event_key, kind, actor_user_id,
-		aggregate_type, aggregate_id, occurred_at, title, text, href, raw_payload FROM (`
-	const window = `) AS items ORDER BY items.occurred_at DESC, items.id DESC LIMIT $1 OFFSET $2`
-	const baseQuery = columns + projection + window
-	const materialQuery = columns + "(" + projection + " ORDER BY f.occurred_at DESC, f.id DESC LIMIT $3)" +
-		" UNION ALL (" + materialFeedRows + " ORDER BY occurred_at DESC, id DESC LIMIT $3)" + window
-	query := baseQuery
-	args := []any{limit, offset}
-	if r.materialActivity {
-		query = materialQuery
-		args = append(args, min(offset, math.MaxInt-limit)+limit)
-	}
+	query, args := feedItemsQuery(r.materialActivity, limit, offset).Sql()
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list feed items: %w", err)

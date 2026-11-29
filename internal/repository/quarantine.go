@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	pg "github.com/go-jet/jet/v2/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/overmindv/feed/internal/domain"
 )
@@ -31,24 +32,24 @@ func rejectionStatement(rejection domain.EventRejection) activityStatement {
 		kind, hash = rejection.Identity.Kind, rejection.Identity.Hash[:]
 	}
 
-	return activityStatement{name: "save rejection", query: `
-		INSERT INTO feed_event_quarantine (topic, partition, record_offset, source, reason, payload_size, identity_kind, identity_hash)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-		ON CONFLICT (topic, partition, record_offset) DO NOTHING`, args: []any{
-		p.Topic, p.Partition, p.Offset, rejection.Source, rejection.Reason, rejection.PayloadSize, kind, hash,
-	},
-	}
+	q := rejections
+	stmt := q.INSERT(q.Topic, q.Partition, q.RecordOffset, q.Source, q.Reason, q.PayloadSize, q.IdentityKind, q.IdentityHash).
+		VALUES(p.Topic, p.Partition, p.Offset, rejection.Source, string(rejection.Reason), rejection.PayloadSize, kind, hash).
+		ON_CONFLICT(q.Topic, q.Partition, q.RecordOffset).DO_NOTHING()
+
+	return activityStatement{name: "save rejection", stmt: stmt}
 }
 
 func (r *Postgres) OldestRejectionAge(ctx context.Context) (float64, error) {
-	var age float64
-	err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(GREATEST(EXTRACT(EPOCH FROM (now() - (
-			SELECT rejected_at FROM feed_event_quarantine
-			WHERE replayed_at IS NULL ORDER BY rejected_at LIMIT 1
-		))), 0), 0)::float8`).Scan(&age)
+	q := rejections
+	oldest := q.SELECT(q.RejectedAt).WHERE(q.ReplayedAt.IS_NULL()).ORDER_BY(q.RejectedAt.ASC()).LIMIT(1)
+	elapsed := pg.CustomExpression(pg.NOW(), pg.Token("-"), scalar(oldest))
+	age := pg.EXTRACT(pg.EPOCH, elapsed)
+	stmt := pg.SELECT(pg.CAST(pg.COALESCE(pg.GREATEST(age, zeroLiteral), zeroLiteral)).AS_DOUBLE())
+	var seconds float64
+	err := queryRow(ctx, r.pool, stmt).Scan(&seconds)
 
-	return age, err
+	return seconds, err
 }
 
 func (r *Postgres) ReplayRejection(
@@ -61,11 +62,13 @@ func (r *Postgres) ReplayRejection(
 		var operator string
 		var identity domain.RejectionIdentity
 		var hash []byte
-		err := tx.QueryRow(ctx, `
-			SELECT source, replayed_at IS NOT NULL, session_user, COALESCE(identity_kind, ''), identity_hash
-			FROM feed_event_quarantine
-			WHERE topic = $1 AND partition = $2 AND record_offset = $3
-			FOR UPDATE`, p.Topic, p.Partition, p.Offset).Scan(&source, &replayed, &operator, &identity.Kind, &hash)
+		q := rejections
+		match := q.Topic.EQ(pg.Text(p.Topic)).AND(q.Partition.EQ(pg.Int32(p.Partition))).
+			AND(q.RecordOffset.EQ(pg.Int64(p.Offset)))
+		// session_user — специальное выражение PostgreSQL, а не функция.
+		lock := q.SELECT(q.Source, q.ReplayedAt.IS_NOT_NULL(), pg.RawString("session_user"),
+			pg.COALESCE(q.IdentityKind, emptyText), q.IdentityHash).WHERE(match).FOR(pg.UPDATE())
+		err := queryRow(ctx, tx, lock).Scan(&source, &replayed, &operator, &identity.Kind, &hash)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrRejectionNotFound
 		}
@@ -79,10 +82,9 @@ func (r *Postgres) ReplayRejection(
 		if applyErr := apply(ctx, source, identity, activityWriter{db: tx}); applyErr != nil {
 			return applyErr
 		}
-		_, err = tx.Exec(ctx, `
-			UPDATE feed_event_quarantine SET replayed_at = clock_timestamp(), replayed_by = $4
-			WHERE topic = $1 AND partition = $2 AND record_offset = $3`,
-			p.Topic, p.Partition, p.Offset, operator)
+		update := q.UPDATE(q.ReplayedAt, q.ReplayedBy).
+			SET(pg.Func("clock_timestamp"), pg.Text(operator)).WHERE(match)
+		_, err = exec(ctx, tx, update)
 		if err != nil {
 			return fmt.Errorf("mark rejection replayed: %w", err)
 		}

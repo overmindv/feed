@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	pg "github.com/go-jet/jet/v2/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/overmindv/feed/internal/rebuild"
 )
@@ -14,10 +15,10 @@ var ErrMaterialRebuildAdvanced = errors.New("content rebuild checkpoint changed;
 
 func (r *Postgres) LoadMaterialCheckpoint(ctx context.Context, id string) (rebuild.MaterialCheckpoint, bool, error) {
 	var checkpoint rebuild.MaterialCheckpoint
-	err := r.pool.QueryRow(ctx, `
-		SELECT watermark, COALESCE(after_id::text, ''), complete, unresolved
-		FROM feed_rebuild_material_runs WHERE run_id = $1`, id,
-	).Scan(&checkpoint.Watermark, &checkpoint.AfterID, &checkpoint.Complete, &checkpoint.Unresolved)
+	runs := materialRuns
+	stmt := runs.SELECT(runs.Watermark, pg.COALESCE(pg.CAST(runs.AfterID).AS_TEXT(), emptyText), runs.Complete, runs.Unresolved).
+		WHERE(runs.RunID.EQ(pg.Text(id)))
+	err := queryRow(ctx, r.pool, stmt).Scan(&checkpoint.Watermark, &checkpoint.AfterID, &checkpoint.Complete, &checkpoint.Unresolved)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return checkpoint, false, nil
 	}
@@ -33,9 +34,9 @@ func (r *Postgres) StartMaterialCheckpoint(ctx context.Context, id string, posit
 	if err != nil {
 		return rebuild.MaterialCheckpoint{}, fmt.Errorf("encode material Kafka position: %w", err)
 	}
-	if _, writeErr := r.pool.Exec(ctx, `
-		INSERT INTO feed_rebuild_material_runs (run_id, kafka_position) VALUES ($1, $2::jsonb)
-		ON CONFLICT (run_id) DO NOTHING`, id, payload); writeErr != nil {
+	runs := materialRuns
+	stmt := runs.INSERT(runs.RunID, runs.KafkaPosition).VALUES(id, jsonbParam(payload)).ON_CONFLICT(runs.RunID).DO_NOTHING()
+	if _, writeErr := exec(ctx, r.pool, stmt); writeErr != nil {
 		return rebuild.MaterialCheckpoint{}, fmt.Errorf("save material Kafka position: %w", writeErr)
 	}
 	checkpoint, found, err := r.LoadMaterialCheckpoint(ctx, id)
@@ -56,13 +57,14 @@ func (r *Postgres) SaveMaterialPage(ctx context.Context, id string, before rebui
 		next.AfterID = page.Rows[i].MaterialID
 	}
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `
-			UPDATE feed_rebuild_material_runs
-			SET watermark = $4, after_id = NULLIF($5, '')::uuid, complete = $6, unresolved = unresolved + $7
-			WHERE run_id = $1 AND watermark IS NOT DISTINCT FROM $2::bigint
-				AND after_id IS NOT DISTINCT FROM NULLIF($3, '')::uuid AND NOT complete
-			RETURNING unresolved`, id, before.Watermark, before.AfterID, page.Watermark, next.AfterID, next.Complete, missing,
-		).Scan(&next.Unresolved)
+		runs := materialRuns
+		oldWatermark := pg.RawInt("#value::bigint", pg.RawArgs{"#value": before.Watermark})
+		advance := runs.UPDATE(runs.Watermark, runs.AfterID, runs.Complete, runs.Unresolved).
+			SET(pg.Int64(page.Watermark), nullableUUID(next.AfterID), pg.Bool(next.Complete), runs.Unresolved.ADD(pg.Int64(missing))).
+			WHERE(runs.RunID.EQ(pg.Text(id)).AND(runs.Watermark.IS_NOT_DISTINCT_FROM(oldWatermark)).
+				AND(runs.AfterID.IS_NOT_DISTINCT_FROM(nullableUUID(before.AfterID))).AND(pg.NOT(runs.Complete))).
+			RETURNING(runs.Unresolved)
+		err := queryRow(ctx, tx, advance).Scan(&next.Unresolved)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrMaterialRebuildAdvanced
 		}
@@ -76,7 +78,7 @@ func (r *Postgres) SaveMaterialPage(ctx context.Context, id string, before rebui
 		if err != nil {
 			return fmt.Errorf("encode Content snapshot page: %w", err)
 		}
-		if _, writeErr := tx.Exec(ctx, stageMaterialRows, id, payload); writeErr != nil {
+		if _, writeErr := exec(ctx, tx, stageMaterialRows(id, payload)); writeErr != nil {
 			return fmt.Errorf("write Content snapshot page: %w", writeErr)
 		}
 
@@ -89,9 +91,13 @@ func (r *Postgres) SaveMaterialPage(ctx context.Context, id string, before rebui
 	return next, nil
 }
 
-const stageMaterialRows = `
-	INSERT INTO feed_rebuild_material_rows (run_id, material_id, revision_id, version, tombstone, title, occurred_at)
-	SELECT $1, material_id, revision_id, version, tombstone, title, occurred_at
-	FROM jsonb_to_recordset($2::jsonb) AS entry (
-		material_id uuid, revision_id uuid, version bigint, tombstone boolean, title text, occurred_at timestamptz
-	)`
+func stageMaterialRows(id string, payload []byte) pg.InsertStatement {
+	m := materialRows
+	input := jsonRecordset(payload, `material_id uuid, revision_id uuid, version bigint, tombstone boolean,
+		title text, occurred_at timestamptz`)
+
+	return m.INSERT(m.RunID, m.MaterialID, m.RevisionID, m.Version, m.Tombstone, m.Title, m.OccurredAt).
+		QUERY(input.SELECT(pg.Text(id), pg.StringColumn("material_id").From(input), pg.StringColumn("revision_id").From(input),
+			pg.IntegerColumn("version").From(input), pg.BoolColumn("tombstone").From(input),
+			pg.StringColumn("title").From(input), pg.TimestampzColumn("occurred_at").From(input)))
+}

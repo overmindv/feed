@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	pg "github.com/go-jet/jet/v2/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/overmindv/feed/internal/rebuild"
 )
@@ -14,9 +15,9 @@ var ErrCatalogRebuildAdvanced = errors.New("entities rebuild checkpoint changed;
 
 func (r *Postgres) LoadCatalogCheckpoint(ctx context.Context, id string) (rebuild.Checkpoint, bool, error) {
 	var checkpoint rebuild.Checkpoint
-	err := r.pool.QueryRow(ctx,
-		"SELECT watermark, through FROM feed_rebuild_catalog_runs WHERE run_id = $1", id,
-	).Scan(&checkpoint.Watermark, &checkpoint.Through)
+	runs := catalogRuns
+	stmt := runs.SELECT(runs.Watermark, runs.Through).WHERE(runs.RunID.EQ(pg.Text(id)))
+	err := queryRow(ctx, r.pool, stmt).Scan(&checkpoint.Watermark, &checkpoint.Through)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return checkpoint, false, nil
 	}
@@ -29,15 +30,15 @@ func (r *Postgres) LoadCatalogCheckpoint(ctx context.Context, id string) (rebuil
 
 func (r *Postgres) SaveCatalogPage(ctx context.Context, id string, after int64, page rebuild.CatalogPage) error {
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO feed_rebuild_catalog_runs (run_id, watermark) VALUES ($1, $2)
-			ON CONFLICT (run_id) DO NOTHING`, id, page.Watermark); err != nil {
+		runs := catalogRuns
+		match := runs.RunID.EQ(pg.Text(id))
+		create := runs.INSERT(runs.RunID, runs.Watermark).VALUES(id, page.Watermark).ON_CONFLICT(runs.RunID).DO_NOTHING()
+		if _, err := exec(ctx, tx, create); err != nil {
 			return fmt.Errorf("create Entities rebuild checkpoint: %w", err)
 		}
 		var checkpoint rebuild.Checkpoint
-		if err := tx.QueryRow(ctx, `
-			SELECT watermark, through FROM feed_rebuild_catalog_runs WHERE run_id = $1 FOR UPDATE`, id,
-		).Scan(&checkpoint.Watermark, &checkpoint.Through); err != nil {
+		lock := runs.SELECT(runs.Watermark, runs.Through).WHERE(match).FOR(pg.UPDATE())
+		if err := queryRow(ctx, tx, lock).Scan(&checkpoint.Watermark, &checkpoint.Through); err != nil {
 			return fmt.Errorf("lock Entities rebuild checkpoint: %w", err)
 		}
 		if checkpoint.Watermark != page.Watermark || checkpoint.Through != after {
@@ -48,12 +49,12 @@ func (r *Postgres) SaveCatalogPage(ctx context.Context, id string, after int64, 
 			if err != nil {
 				return fmt.Errorf("encode Entities rebuild page: %w", err)
 			}
-			if _, writeErr := tx.Exec(ctx, stageCatalogChanges, id, payload); writeErr != nil {
+			if _, writeErr := exec(ctx, tx, stageCatalogChanges(id, payload)); writeErr != nil {
 				return fmt.Errorf("write Entities rebuild page: %w", writeErr)
 			}
 		}
-		if _, err := tx.Exec(ctx, "UPDATE feed_rebuild_catalog_runs SET through = $2 WHERE run_id = $1",
-			id, page.Through); err != nil {
+		advance := runs.UPDATE(runs.Through).SET(page.Through).WHERE(match)
+		if _, err := exec(ctx, tx, advance); err != nil {
 			return fmt.Errorf("advance Entities rebuild checkpoint: %w", err)
 		}
 
@@ -61,14 +62,19 @@ func (r *Postgres) SaveCatalogPage(ctx context.Context, id string, after int64, 
 	})
 }
 
-const stageCatalogChanges = `
-	INSERT INTO feed_rebuild_catalog_changes
-		(run_id, revision, event_id, event_type, occurred_at, aggregate_type, aggregate_id,
-		 aggregate_version, actor_user_id, title, ancestors, scope_reset)
-	SELECT $1, revision, event_id, event_type, occurred_at, aggregate_type, aggregate_id,
-	       aggregate_version, actor_user_id, title, COALESCE(ancestors, ARRAY[]::text[]), scope_reset
-	FROM jsonb_to_recordset($2::jsonb) AS entry (
-		revision bigint, event_id uuid, event_type text, occurred_at timestamptz,
-		aggregate_type text, aggregate_id uuid, aggregate_version bigint,
-		actor_user_id uuid, title text, ancestors text[], scope_reset boolean
-	)`
+func stageCatalogChanges(id string, payload []byte) pg.InsertStatement {
+	c := catalogChanges
+	input := jsonRecordset(payload, `revision bigint, event_id uuid, event_type text, occurred_at timestamptz,
+		aggregate_type text, aggregate_id uuid, aggregate_version bigint, actor_user_id uuid, title text,
+		ancestors text[], scope_reset boolean`)
+	ancestors := pg.StringArrayColumn("ancestors").From(input)
+
+	return c.INSERT(c.RunID, c.Revision, c.EventID, c.EventType, c.OccurredAt, c.AggregateType, c.AggregateID,
+		c.AggregateVersion, c.ActorUserID, c.Title, c.Ancestors, c.ScopeReset).
+		QUERY(input.SELECT(pg.Text(id), pg.IntegerColumn("revision").From(input), pg.StringColumn("event_id").From(input),
+			pg.StringColumn("event_type").From(input), pg.TimestampzColumn("occurred_at").From(input),
+			pg.StringColumn("aggregate_type").From(input), pg.StringColumn("aggregate_id").From(input),
+			pg.IntegerColumn("aggregate_version").From(input), pg.StringColumn("actor_user_id").From(input),
+			pg.StringColumn("title").From(input), pg.COALESCE(ancestors, pg.StringArray([]string{}...)),
+			pg.BoolColumn("scope_reset").From(input)))
+}

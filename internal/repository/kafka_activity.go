@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	pg "github.com/go-jet/jet/v2/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/overmindv/feed/internal/domain"
 )
@@ -19,16 +20,18 @@ func (r *Postgres) RecordKafkaActivity(ctx context.Context, delivery domain.Kafk
 		return false, err
 	}
 	var batch pgx.Batch
-	if write.query != "" {
-		batch.Queue(write.query, write.args...)
+	if write.stmt != nil {
+		sql, args := write.stmt.Sql()
+		batch.Queue(sql, args...)
 	}
-	batch.Queue(recordActivityHead, delivery.Group, p.Topic, p.Partition, p.Offset, delivery.Fingerprint[:])
+	sql, args := recordActivityHead(delivery).Sql()
+	batch.Queue(sql, args...)
 
 	// SendBatch executes both writes in one implicit transaction.
 	results := r.pool.SendBatch(ctx, &batch)
 	defer func() { _ = results.Close() }()
 	var quarantined bool
-	if write.query != "" {
+	if write.stmt != nil {
 		tag, writeErr := results.Exec()
 		if writeErr != nil {
 			return false, fmt.Errorf("%s: %w", write.name, writeErr)
@@ -74,13 +77,19 @@ func kafkaActivityStatement(delivery domain.KafkaActivity) (activityStatement, e
 	return write, nil
 }
 
-const recordActivityHead = `
-	INSERT INTO feed_activity_delivery_heads AS observed
-		(consumer_group, topic, partition, first_offset, highest_offset, fingerprint)
-	VALUES ($1, $2, $3, $4, $4, $5)
-	ON CONFLICT (consumer_group, topic, partition) DO UPDATE SET
-		continuous = observed.continuous AND EXCLUDED.highest_offset - observed.highest_offset = 1,
-		highest_offset = GREATEST(observed.highest_offset, EXCLUDED.highest_offset),
-		fingerprint = CASE WHEN EXCLUDED.highest_offset > observed.highest_offset
-		                   THEN EXCLUDED.fingerprint ELSE observed.fingerprint END
-	WHERE EXCLUDED.highest_offset <> observed.highest_offset OR EXCLUDED.fingerprint <> observed.fingerprint`
+func recordActivityHead(delivery domain.KafkaActivity) pg.InsertStatement {
+	h := deliveryHeads.AS("observed")
+	e := h.EXCLUDED
+	p := delivery.Position
+	offset := pg.Int64(p.Offset)
+	continuous := h.Continuous.AND(e.HighestOffset.SUB(h.HighestOffset).EQ(pg.Int64(1)))
+	hasNewOffset := e.HighestOffset.GT(h.HighestOffset)
+
+	return h.INSERT(h.ConsumerGroup, h.Topic, h.Partition, h.FirstOffset, h.HighestOffset, h.Fingerprint).
+		VALUES(pg.Text(delivery.Group), pg.Text(p.Topic), pg.Int32(p.Partition), offset, offset, pg.Bytea(delivery.Fingerprint[:])).
+		ON_CONFLICT(h.ConsumerGroup, h.Topic, h.Partition).DO_UPDATE(pg.SET(
+		h.Continuous.SET(continuous),
+		h.HighestOffset.SET(pg.IntExp(pg.GREATEST(h.HighestOffset, e.HighestOffset))),
+		h.Fingerprint.SET(pg.ByteaExp(pg.CASE().WHEN(hasNewOffset).THEN(e.Fingerprint).ELSE(h.Fingerprint))),
+	).WHERE(e.HighestOffset.NOT_EQ(h.HighestOffset).OR(e.Fingerprint.NOT_EQ(h.Fingerprint))))
+}

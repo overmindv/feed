@@ -4,54 +4,53 @@ import (
 	"context"
 	"fmt"
 
+	pg "github.com/go-jet/jet/v2/postgres"
+
 	"github.com/overmindv/feed/internal/domain"
 )
 
-const (
-	feedCardRows = `
-		SELECT f.id, f.kind, f.title, f.text, f.href, COALESCE(f.actor_user_id::text, '') AS actor_user_id,
-		       f.occurred_at, false AS material
-		FROM feed_items f WHERE ` + publicFeedFilter
-	materialCardRows = `
-		SELECT m.id, 'material.published', m.title, '', '/materials/' || m.material_id::text, '',
-		       m.occurred_at, true
-		FROM feed_material_state m WHERE ` + publicMaterialFilter
-	feedPageSelect = `SELECT id::text, kind, title, text, href, actor_user_id, occurred_at, material FROM (`
-	feedPageOrder  = ` ORDER BY occurred_at DESC, id DESC`
-	feedPageLimit  = ` LIMIT $1`
-	strictBefore   = ` AND (occurred_at, id) < ($2::timestamptz, $3::uuid)`
-	throughCursor  = ` AND (occurred_at, id) <= ($2::timestamptz, $3::uuid)`
-)
-
-func feedPageQuery(materialActivity bool, after *domain.FeedCursor) string {
-	feedBoundary, materialBoundary := "", ""
+func feedPageQuery(materialActivity bool, limit int64, after *domain.FeedCursor) pg.SelectStatement {
+	f, m := feedItems, materialStates
+	feedFilter, materialFilter := publicFeedItems(), publicMaterialItems()
 	if after != nil {
-		feedBoundary, materialBoundary = strictBefore, strictBefore
+		cursor := pg.WRAP(timestampParam(after.OccurredAt), uuidParam(after.ID))
+		feedKey, materialKey := pg.WRAP(f.OccurredAt, f.ID), pg.WRAP(m.OccurredAt, m.ID)
+		feedBefore := feedKey.LT(cursor)
 		// При одинаковых ключах карточка материала идет первой.
 		if after.Material {
-			feedBoundary = throughCursor
+			feedBefore = feedKey.LT_EQ(cursor)
 		}
+		feedFilter = feedFilter.AND(feedBefore)
+		materialFilter = materialFilter.AND(materialKey.LT(cursor))
 	}
-	feed := feedCardRows + feedBoundary + feedPageOrder + feedPageLimit
-	if !materialActivity {
-		return feedPageSelect + feed + `) cards` + feedPageOrder
+	feed := f.SELECT(f.ID, f.Kind, f.Title, f.Text, f.Href, actorText(f.ActorUserID),
+		f.OccurredAt, pg.Bool(false).AS("material")).
+		WHERE(feedFilter).ORDER_BY(f.OccurredAt.DESC(), f.ID.DESC()).LIMIT(limit)
+	cards := feed.AsTable("cards")
+	if materialActivity {
+		materials := m.SELECT(m.ID, materialKind, m.Title, emptyText, materialHref(m.MaterialID), emptyText,
+			m.OccurredAt, pg.Bool(true)).
+			WHERE(materialFilter).ORDER_BY(m.OccurredAt.DESC(), m.ID.DESC()).LIMIT(limit)
+		cards = pg.UNION_ALL(feed, materials).AsTable("cards")
+	}
+	id, occurredAt := f.ID.From(cards), f.OccurredAt.From(cards)
+	actor := pg.StringColumn("actor_user_id").From(cards)
+	material := pg.BoolColumn("material").From(cards)
+	stmt := cards.SELECT(pg.CAST(id).AS_TEXT(), f.Kind.From(cards), f.Title.From(cards),
+		f.Text.From(cards), f.Href.From(cards), actor, occurredAt, material)
+	if materialActivity {
+		return stmt.ORDER_BY(occurredAt.DESC(), id.DESC(), material.DESC()).LIMIT(limit)
 	}
 
-	materials := materialCardRows + materialBoundary + feedPageOrder + feedPageLimit
-
-	return feedPageSelect + "(" + feed + ") UNION ALL (" + materials + ")" +
-		`) cards` + feedPageOrder + `, material DESC` + feedPageLimit
+	return stmt.ORDER_BY(occurredAt.DESC(), id.DESC())
 }
 
 func (r *Postgres) ListPage(ctx context.Context, limit int, after *domain.FeedCursor) (domain.FeedPage, error) {
 	if limit < 1 || limit > domain.MaxPageSize {
 		limit = domain.DefaultPageSize
 	}
-	args := []any{limit + 1}
-	if after != nil {
-		args = append(args, after.OccurredAt, after.ID)
-	}
-	rows, err := r.pool.Query(ctx, feedPageQuery(r.materialActivity, after), args...)
+	query, args := feedPageQuery(r.materialActivity, int64(limit)+1, after).Sql()
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return domain.FeedPage{}, fmt.Errorf("list feed page: %w", err)
 	}

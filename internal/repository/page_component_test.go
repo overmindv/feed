@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -61,6 +62,37 @@ func TestFeedPagesUnderInserts(t *testing.T) {
 	want := []string{"/tasks/inserted", "/tasks/first", "/tasks/tied", "/tasks/last"}
 	if err != nil || !slices.Equal(cardPaths(quarantined), want) || quarantined.Next != nil {
 		t.Fatal("cursor exposed a quarantined material:", cardPaths(quarantined), err)
+	}
+}
+
+//nolint:paralleltest // Использует отдельную схему с миграциями PostgreSQL.
+func TestFeedListItemsUsesBoundedMixedWindow(t *testing.T) {
+	ctx := t.Context()
+	pool := feedTestPool(t)
+	feed := repository.New(pool, true)
+	execQuarantineFixture(t, pool, `
+		INSERT INTO feed_items (source,event_key,kind,aggregate_type,aggregate_id,occurred_at,title,href,raw_payload)
+		VALUES ('task','1','task.published','task','1','2026-11-23 19:00:00Z','First','/tasks/1','{}'),
+		       ('task','2','task.published','task','2','2026-11-23 18:00:00Z','Third','/tasks/2','{}')`)
+	execQuarantineFixture(t, pool, `
+		INSERT INTO feed_material_state (material_id, aggregate_version, revision_id, title, occurred_at)
+		VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',1,gen_random_uuid(),'Second','2026-11-23 18:30:00Z')`)
+
+	items, err := feed.ListItems(ctx, 1, 1)
+	if err != nil || len(items) != 1 || items[0].Href != "/materials/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" {
+		t.Fatal("offset must follow the merged ordering:", items, err)
+	}
+	execQuarantineFixture(t, pool, `
+		INSERT INTO feed_items (source,event_key,kind,aggregate_type,aggregate_id,occurred_at,title,href,raw_payload)
+		SELECT 'task', n::text, 'task.published', 'task', n::text, '2026-11-22 18:00:00Z', 'Tail', '/tasks/' || n, '{}'
+		FROM generate_series(3, 53) n`)
+	items, err = feed.ListItems(ctx, -1, -1)
+	if err != nil || len(items) != domain.DefaultPageSize || items[0].Href != "/tasks/1" {
+		t.Fatal("invalid window must use the first default page:", items, err)
+	}
+	items, err = feed.ListItems(ctx, 1, math.MaxInt)
+	if err != nil || len(items) != 0 {
+		t.Fatal("large offset must return an empty page:", items, err)
 	}
 }
 
