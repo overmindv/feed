@@ -82,12 +82,13 @@ func TestMaterialCatchUpRollsBackOffsetsAndLeavesLiveFeedIntact(t *testing.T) {
 	}
 	prepareReplayFixture(t, store, replayRunID, from)
 	source := &replaySourceFixture{end: replayOffset(from, 13)}
-	state, err := rebuild.CatchUpMaterials(ctx, replayRunID, 1, source, store)
+	opts := rebuild.MaterialCatchUpOptions{MaxBatches: 1}
+	state, err := rebuild.CatchUpMaterials(ctx, replayRunID, opts, source, store)
 	if err != nil || state.CaughtUp() || state.Position.Partitions[0].NextOffset != 12 {
 		t.Fatal("did not persist first batch", state, err)
 	}
 	source.invalid = true
-	if _, err = rebuild.CatchUpMaterials(ctx, replayRunID, 1, source, store); err == nil {
+	if _, err = rebuild.CatchUpMaterials(ctx, replayRunID, opts, source, store); err == nil {
 		t.Fatal("accepted a failed write")
 	}
 	saved, err := store.LoadMaterialReplay(ctx, replayRunID)
@@ -95,7 +96,8 @@ func TestMaterialCatchUpRollsBackOffsetsAndLeavesLiveFeedIntact(t *testing.T) {
 		t.Fatal("failed batch advanced the saved position", saved, err)
 	}
 	source.end, source.invalid = replayOffset(from, 15), false
-	done, err := rebuild.CatchUpMaterials(ctx, replayRunID, 2, source, store)
+	opts.MaxBatches = 2
+	done, err := rebuild.CatchUpMaterials(ctx, replayRunID, opts, source, store)
 	if err != nil || !done.CaughtUp() || done.Position.Partitions[0].NextOffset != 13 {
 		t.Fatal("did not finish at the original cutoff", done, err)
 	}
@@ -113,6 +115,48 @@ func TestMaterialCatchUpRollsBackOffsetsAndLeavesLiveFeedIntact(t *testing.T) {
 	after, err := store.ListPage(ctx, 20, nil)
 	if err != nil || !reflect.DeepEqual(active, after) {
 		t.Error("material catch-up changed the live feed", err)
+	}
+}
+
+//nolint:paralleltest // Uses migrations and a dedicated PostgreSQL schema.
+func TestMaterialCatchUpAdvancesOneTargetAndRetainsOldEvents(t *testing.T) {
+	ctx := t.Context()
+	pool := feedTestPool(t)
+	store := repository.New(pool, true)
+	from, err := (&positionFixture{}).CaptureMaterialPosition(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := from.Partitions[0].NextOffset
+	prepareReplayFixture(t, store, replayRunID, from)
+	source := &replaySourceFixture{end: replayOffset(from, start+1)}
+	opts := rebuild.MaterialCatchUpOptions{MaxBatches: 1}
+	old, err := rebuild.CatchUpMaterials(ctx, replayRunID, opts, source, store)
+	if err != nil || !old.CaughtUp() {
+		t.Fatal("did not finish the first target", old, err)
+	}
+	source.end = replayOffset(from, start+3)
+	opts.ExtendTarget = true
+	pending, err := rebuild.CatchUpMaterials(ctx, replayRunID, opts, source, store)
+	if err != nil || pending.CaughtUp() || pending.Position.Partitions[0].NextOffset != start+2 ||
+		pending.Target.Partitions[0].NextOffset != start+3 {
+		t.Fatal("extended target did not respect the batch budget", pending, err)
+	}
+	source.end = replayOffset(from, start+5)
+	err = store.ExtendMaterialReplayTarget(ctx, replayRunID, old, source.end)
+	if !errors.Is(err, repository.ErrMaterialRebuildAdvanced) {
+		t.Fatal("stale writer advanced the target", err)
+	}
+	done, err := rebuild.CatchUpMaterials(ctx, replayRunID, opts, source, store)
+	if err != nil || !done.CaughtUp() || done.Position.Partitions[0].NextOffset != start+3 {
+		t.Fatal("resumed run chased the moving Kafka end", done, err)
+	}
+	var offsets []int64
+	err = pool.QueryRow(ctx, `
+		SELECT array_agg(kafka_offset ORDER BY kafka_offset)
+		FROM feed_rebuild_material_events WHERE run_id = $1`, replayRunID).Scan(&offsets)
+	if err != nil || !slices.Equal(offsets, []int64{start, start + 1, start + 2}) {
+		t.Fatal("replay did not retain the original events", offsets, err)
 	}
 }
 

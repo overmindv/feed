@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/overmindv/feed/internal/domain"
 	"github.com/overmindv/feed/internal/rebuild"
 	"github.com/overmindv/feed/internal/repository"
@@ -166,6 +168,56 @@ func TestFeedPreviewMatchesVisibilityStableIDsAndOrder(t *testing.T) {
 	report, err = store.CompareFeedPreview(ctx, previewRunID)
 	if err != nil || report.Matches || !report.MaterialQuarantined || report.OnlyPreview != 1 {
 		t.Error("did not report the active quarantine hold", report, err)
+	}
+}
+
+//nolint:paralleltest // Uses migrations and a dedicated PostgreSQL schema.
+func TestFeedPreviewLocksReplayAndSealsItsTarget(t *testing.T) {
+	ctx := t.Context()
+	pool := feedTestPool(t)
+	store := repository.New(pool, true)
+	previewCatalogFixture(t, store, previewRunID, previewCatalogChanges())
+	previewMaterialFixture(t, store, previewRunID, nil, nil)
+	before, err := store.LoadMaterialReplay(ctx, previewRunID)
+	if err != nil || !before.CaughtUp() {
+		t.Fatal("cannot seed a completed replay", before, err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, "SELECT run_id FROM feed_rebuild_material_replay WHERE run_id = $1 FOR UPDATE", previewRunID)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("cannot lock the replay fixture", err)
+	}
+
+	pgConfig := pool.Config()
+	pgConfig.ConnConfig.RuntimeParams["lock_timeout"] = "250ms"
+	limited, err := pgxpool.NewWithConfig(ctx, pgConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer limited.Close()
+	_, err = repository.New(limited, true).CompareFeedPreview(ctx, previewRunID)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+		t.Fatal("preview did not wait for the replay lock", err)
+	}
+	if err = tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.CompareFeedPreview(ctx, previewRunID); err != nil {
+		t.Fatal("cannot build preview after unlocking", err)
+	}
+	target := replayOffset(before.Target, before.Target.Partitions[0].NextOffset+1)
+	opts := rebuild.MaterialCatchUpOptions{MaxBatches: 1, ExtendTarget: true}
+	if _, err = rebuild.CatchUpMaterials(ctx, previewRunID, opts, &replaySourceFixture{end: target}, store); !errors.Is(err, repository.ErrMaterialReplaySealed) {
+		t.Fatal("allowed catch-up to change a sealed preview target", err)
+	}
+	after, err := store.LoadMaterialReplay(ctx, previewRunID)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal("failed extension changed the replay", after, err)
 	}
 }
 

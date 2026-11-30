@@ -69,3 +69,28 @@ func TestMaterialReplayAdvancesOnlyContiguousRecordsBelowCutoff(t *testing.T) {
 		}
 	}
 }
+
+func TestMaterialReplayExtendsOnlyCompletedTargetsInTheSameLog(t *testing.T) {
+	t.Parallel()
+	state := MaterialReplayState{Position: fixtureReplayPosition(7), Target: fixtureReplayPosition(7)}
+	more := fixtureReplayPosition(9)
+	if !state.CanExtendTarget(more) {
+		t.Fatal("rejected a forward extension")
+	}
+	if state.CanExtendTarget(fixtureReplayPosition(6)) {
+		t.Error("accepted a backwards target")
+	}
+	more.TopicID = "30000000000000000000000000000000"
+	if state.CanExtendTarget(more) {
+		t.Error("accepted another topic identity")
+	}
+	more = fixtureReplayPosition(9)
+	more.Partitions[0].LeaderEpoch++
+	if state.CanExtendTarget(more) {
+		t.Error("accepted a changed leader epoch")
+	}
+	state.Position = fixtureReplayPosition(6)
+	if state.CanExtendTarget(fixtureReplayPosition(9)) {
+		t.Error("accepted extension before reaching the saved target")
+	}
+}
