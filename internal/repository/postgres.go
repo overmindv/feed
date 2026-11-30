@@ -42,20 +42,27 @@ func (r activityWriter) ApplyTaskPublication(ctx context.Context, publication do
 	return err
 }
 
+const taskEventKeyPrefix = "event:"
+
+var (
+	taskSource        = pg.Text("task")
+	taskPublishedKind = pg.Text("task.published")
+)
+
 func taskPublicationStatement(publication domain.TaskPublication) activityStatement {
 	item := publication.Item
 	eventKey := item.AggregateID
 	if publication.EventID != "" {
-		eventKey = "event:" + publication.EventID
+		eventKey = taskEventKeyPrefix + publication.EventID
 	}
 
 	f := feedItems
-	source, id := pg.Text("task"), nullableUUID(publication.EventID)
-	received := receiveEvent(source, id, true)
+	id := nullableUUID(publication.EventID)
+	received := receiveEvent(taskSource, id, true)
 	insert := f.INSERT(f.Source, f.EventKey, f.Kind, f.ActorUserID, f.AggregateType, f.AggregateID,
 		f.OccurredAt, f.Title, f.Text, f.Href, f.RawPayload).
-		QUERY(pg.SELECT(source, pg.Text(eventKey), pg.Text("task.published"), pg.CAST(pg.NULL).AS_UUID(),
-			source, pg.Text(item.AggregateID), timestampParam(item.OccurredAt), pg.Text(item.Title), emptyText,
+		QUERY(pg.SELECT(taskSource, pg.Text(eventKey), taskPublishedKind, pg.CAST(pg.NULL).AS_UUID(),
+			taskSource, pg.Text(item.AggregateID), timestampParam(item.OccurredAt), pg.Text(item.Title), emptyText,
 			pg.Text(item.Href), jsonbParam(item.RawPayload)).WHERE(eventAccepted(id, received))).
 		ON_CONFLICT(f.Source, f.EventKey, f.Kind).DO_NOTHING()
 
