@@ -26,9 +26,10 @@ func runCatchUpMaterial(args []string, output io.Writer) error {
 	flags.SetOutput(io.Discard)
 	id := flags.String("run", "", "rebuild run identifier")
 	batches := flags.Int("batches", 20, "maximum Kafka batches for this invocation")
+	extendTarget := flags.Bool("extend-target", false, "capture a new boundary after reaching the saved target")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || !rebuild.ValidRunID(*id) ||
 		*batches < 1 || *batches > rebuild.MaxJournalPages {
-		return fmt.Errorf("usage: feed %s -run ID [-batches 1..%d]", catchUpMaterialCommand, rebuild.MaxJournalPages)
+		return fmt.Errorf("usage: feed %s -run ID [-batches 1..%d] [-extend-target]", catchUpMaterialCommand, rebuild.MaxJournalPages)
 	}
 	opts, err := parker.Load()
 	if err != nil || opts.DatabaseURL == "" {
@@ -64,11 +65,12 @@ func runCatchUpMaterial(args []string, output io.Writer) error {
 	}
 	defer pool.Close()
 
-	state, err := rebuild.CatchUpMaterials(ctx, *id, *batches, source, repository.New(pool, false))
+	options := rebuild.MaterialCatchUpOptions{MaxBatches: *batches, ExtendTarget: *extendTarget}
+	state, err := rebuild.CatchUpMaterials(ctx, *id, options, source, repository.New(pool, false))
 	if err != nil {
 		if errors.Is(err, rebuild.ErrMaterialReplaySnapshot) || errors.Is(err, rebuild.ErrMaterialReplayRange) ||
 			errors.Is(err, rebuild.ErrMaterialReplayBatch) || errors.Is(err, rebuild.ErrMaterialPosition) ||
-			errors.Is(err, repository.ErrMaterialRebuildAdvanced) {
+			errors.Is(err, repository.ErrMaterialRebuildAdvanced) || errors.Is(err, repository.ErrMaterialReplaySealed) {
 			return err
 		}
 
