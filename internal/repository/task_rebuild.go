@@ -15,9 +15,7 @@ var ErrTaskRebuildAdvanced = errors.New("tasks rebuild checkpoint changed; resum
 
 func (r *Postgres) LoadTaskCheckpoint(ctx context.Context, id string) (rebuild.TaskCheckpoint, bool, error) {
 	var checkpoint rebuild.TaskCheckpoint
-	runs := taskRuns
-	stmt := runs.SELECT(runs.Watermark, runs.Through).WHERE(runs.RunID.EQ(pg.Text(id)))
-	err := queryRow(ctx, r.pool, stmt).Scan(&checkpoint.Watermark, &checkpoint.Through)
+	err := queryRow(ctx, r.pool, taskCheckpointQuery(pg.Text(id))).Scan(&checkpoint.Watermark, &checkpoint.Through)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return checkpoint, false, nil
 	}
@@ -26,6 +24,12 @@ func (r *Postgres) LoadTaskCheckpoint(ctx context.Context, id string) (rebuild.T
 	}
 
 	return checkpoint, true, nil
+}
+
+func taskCheckpointQuery(run pg.StringExpression) pg.SelectStatement {
+	runs := taskRuns
+
+	return runs.SELECT(runs.Watermark, runs.Through).WHERE(runs.RunID.EQ(run))
 }
 
 func (r *Postgres) SaveTaskPage(ctx context.Context, id string, after int64, page rebuild.TaskPage) error {

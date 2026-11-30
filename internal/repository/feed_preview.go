@@ -17,19 +17,20 @@ var (
 )
 
 type FeedPreviewReport struct {
-	CatalogWatermark        int64 `json:"catalog_watermark"`
-	MaterialWatermark       int64 `json:"material_watermark"`
-	CatalogCards            int64 `json:"catalog_cards"`
-	MaterialCards           int64 `json:"material_cards"`
-	OnlyLive                int64 `json:"only_live"`
-	OnlyPreview             int64 `json:"only_preview"`
-	DifferentSortKeys       int64 `json:"different_sort_keys"`
-	DifferentFields         int64 `json:"different_fields"`
-	DifferentCatalogStates  int64 `json:"different_catalog_states"`
-	DifferentMaterialStates int64 `json:"different_material_states"`
-	UnresolvedMaterialDates int64 `json:"unresolved_material_dates"`
-	MaterialQuarantined     bool  `json:"material_quarantined"`
-	Matches                 bool  `json:"entities_and_content_match"`
+	CatalogWatermark        int64              `json:"catalog_watermark"`
+	MaterialWatermark       int64              `json:"material_watermark"`
+	CatalogCards            int64              `json:"catalog_cards"`
+	MaterialCards           int64              `json:"material_cards"`
+	OnlyLive                int64              `json:"only_live"`
+	OnlyPreview             int64              `json:"only_preview"`
+	DifferentSortKeys       int64              `json:"different_sort_keys"`
+	DifferentFields         int64              `json:"different_fields"`
+	DifferentCatalogStates  int64              `json:"different_catalog_states"`
+	DifferentMaterialStates int64              `json:"different_material_states"`
+	UnresolvedMaterialDates int64              `json:"unresolved_material_dates"`
+	MaterialQuarantined     bool               `json:"material_quarantined"`
+	Matches                 bool               `json:"entities_and_content_match"`
+	Tasks                   *TaskPreviewReport `json:"tasks,omitempty"`
 }
 
 func (r *Postgres) CompareFeedPreview(ctx context.Context, id string) (FeedPreviewReport, error) {
@@ -69,7 +70,9 @@ func (r *Postgres) CompareFeedPreview(ctx context.Context, id string) (FeedPrevi
 			return fmt.Errorf("compare Feed preview: %w", readErr)
 		}
 
-		return nil
+		report.Tasks, readErr = compareTaskPreview(ctx, tx, run)
+
+		return readErr
 	})
 	if err != nil {
 		return FeedPreviewReport{}, err
