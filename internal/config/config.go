@@ -54,6 +54,15 @@ func activityTopics() Config {
 	}
 }
 
+func ActivityPositionConfig() (group string, topics []string, err error) {
+	cfg := activityTopics()
+	if err = cfg.validateMaterialTopic(); err != nil {
+		return "", nil, err
+	}
+
+	return env("FEED_CONSUMER_GROUP", defaultConsumerGroup), cfg.ActivityTopics(), nil
+}
+
 func MaterialRebuildTopic() (string, error) {
 	cfg := activityTopics()
 	if cfg.MaterialActivityTopic == "" {

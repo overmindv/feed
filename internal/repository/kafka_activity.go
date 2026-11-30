@@ -8,7 +8,34 @@ import (
 	pg "github.com/go-jet/jet/v2/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/overmindv/feed/internal/domain"
+	"github.com/overmindv/feed/internal/rebuild"
 )
+
+func (r *Postgres) ReadActivityHeads(ctx context.Context, group string, topics []string, limit int) ([]rebuild.ActivityHead, error) {
+	filter := make([]pg.Expression, 0, len(topics))
+	for _, topic := range topics {
+		filter = append(filter, pg.Text(topic))
+	}
+	h := deliveryHeads
+	query, args := h.SELECT(h.Topic, h.Partition, h.FirstOffset, h.HighestOffset, h.Continuous).
+		WHERE(h.ConsumerGroup.EQ(pg.Text(group)).AND(h.Topic.IN(filter...))).
+		LIMIT(int64(limit)).Sql()
+	rows, err := r.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var heads []rebuild.ActivityHead
+	for rows.Next() {
+		var head rebuild.ActivityHead
+		if scanErr := rows.Scan(&head.Topic, &head.Partition, &head.First, &head.Highest, &head.Continuous); scanErr != nil {
+			return nil, scanErr
+		}
+		heads = append(heads, head)
+	}
+
+	return heads, rows.Err()
+}
 
 func (r *Postgres) RecordKafkaActivity(ctx context.Context, delivery domain.KafkaActivity) (bool, error) {
 	p := delivery.Position
