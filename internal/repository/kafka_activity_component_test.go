@@ -113,6 +113,48 @@ func TestKafkaActivityRollsBackBothWrites(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // Миграции создают pgcrypto в общей тестовой базе.
+func TestReadActivityHeadsFiltersGroupAndTopic(t *testing.T) {
+	store := repository.New(feedTestPool(t), false)
+	for _, delivery := range []domain.KafkaActivity{
+		{Group: activityTestGroup, Position: domain.EventPosition{Topic: taskTopic, Offset: 7}},
+		{Group: activityTestGroup, Position: domain.EventPosition{Topic: taskTopic, Offset: 8}},
+		{Group: activityTestGroup, Position: domain.EventPosition{Topic: taskTopic, Partition: 1, Offset: 3}},
+		{Group: activityTestGroup, Position: domain.EventPosition{Topic: catalogTopic, Offset: 11}},
+		{Group: activityTestGroup + "-other", Position: domain.EventPosition{Topic: taskTopic, Offset: 19}},
+	} {
+		delivery.Fingerprint = sha256.Sum256([]byte("fixture"))
+		if _, err := store.RecordKafkaActivity(t.Context(), delivery); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := store.ReadActivityHeads(t.Context(), activityTestGroup, []string{taskTopic}, 3)
+	if err != nil || len(got) != 2 {
+		t.Fatal("expected only the requested topic and group", got, err)
+	}
+	for _, row := range got {
+		if row.Topic != taskTopic || !row.Continuous {
+			t.Error("unexpected position row", row)
+		}
+		switch row.Partition {
+		case 0:
+			if row.First != 7 || row.Highest != 8 {
+				t.Error("unexpected first partition range", row)
+			}
+		case 1:
+			if row.First != 3 || row.Highest != 3 {
+				t.Error("unexpected second partition range", row)
+			}
+		default:
+			t.Error("unexpected partition", row)
+		}
+	}
+	got, err = store.ReadActivityHeads(t.Context(), activityTestGroup, []string{taskTopic}, 1)
+	if err != nil || len(got) != 1 {
+		t.Error("expected bounded storage read", got, err)
+	}
+}
+
 func assertActivityHead(t *testing.T, pool *pgxpool.Pool, delivery domain.KafkaActivity, first, highest int64, continuous bool) {
 	t.Helper()
 	p := delivery.Position

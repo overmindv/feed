@@ -12,7 +12,10 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-const materialPositionTopic = "content.material.v1"
+const (
+	materialPositionTopic      = "content.material.v1"
+	materialPositionTestBroker = "127.0.0.1:19092"
+)
 
 type materialBrokerFixture struct {
 	metadataCalls int
@@ -94,7 +97,7 @@ func TestMaterialPositionWithKafka(t *testing.T) {
 	if broker == "" {
 		t.Skip("FEED_TEST_MATERIAL_KAFKA is not set")
 	}
-	if broker != "127.0.0.1:19092" {
+	if broker != materialPositionTestBroker {
 		t.Fatal("expected a dedicated loopback Kafka broker on port 19092")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
