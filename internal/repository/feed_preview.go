@@ -39,6 +39,14 @@ func (r *Postgres) CompareFeedPreview(ctx context.Context, id string) (FeedPrevi
 		if _, execErr := tx.Exec(ctx, "SET LOCAL work_mem = '16MB'"); execErr != nil {
 			return fmt.Errorf("bound projection comparison memory: %w", execErr)
 		}
+		// Keep the replay target fixed until the preview is saved.
+		if lockErr := lockMaterialReplay(ctx, tx, run); lockErr != nil {
+			if errors.Is(lockErr, pgx.ErrNoRows) {
+				return ErrFeedPreviewSources
+			}
+
+			return fmt.Errorf("lock Content replay for Feed preview: %w", lockErr)
+		}
 		tag, insertErr := exec(ctx, tx, startFeedPreview(run))
 		if insertErr != nil {
 			return fmt.Errorf("start Feed preview: %w", insertErr)

@@ -30,6 +30,19 @@ func (s MaterialReplayState) CaughtUp() bool {
 	return sameMaterialLog(s.Position, s.Target) && slices.Equal(s.Position.Partitions, s.Target.Partitions)
 }
 
+func (s MaterialReplayState) CanExtendTarget(target MaterialPosition) bool {
+	if !s.CaughtUp() || !sameMaterialLog(s.Target, target) {
+		return false
+	}
+	for i, partition := range s.Target.Partitions {
+		if target.Partitions[i].NextOffset < partition.NextOffset {
+			return false
+		}
+	}
+
+	return true
+}
+
 type MaterialReplayEvent struct {
 	Partition  int32     `json:"partition"`
 	Offset     int64     `json:"offset"`
@@ -49,7 +62,13 @@ type MaterialReplayBatch struct {
 type MaterialReplayStore interface {
 	LoadMaterialReplay(context.Context, string) (MaterialReplayState, error)
 	StartMaterialReplay(context.Context, string, MaterialPosition) (MaterialReplayState, error)
+	ExtendMaterialReplayTarget(context.Context, string, MaterialReplayState, MaterialPosition) error
 	SaveMaterialReplay(context.Context, string, MaterialReplayState, MaterialReplayBatch) error
+}
+
+type MaterialCatchUpOptions struct {
+	MaxBatches   int
+	ExtendTarget bool
 }
 
 type MaterialReplaySource interface {
@@ -205,16 +224,21 @@ func decodeReplayBatch(state MaterialReplayState, records iter.Seq[*kgo.Record],
 	return MaterialReplayBatch{Position: next, Events: events}, nil
 }
 
-func CatchUpMaterials(ctx context.Context, id string, maxBatches int, source MaterialReplaySource,
+func CatchUpMaterials(ctx context.Context, id string, opts MaterialCatchUpOptions, source MaterialReplaySource,
 	store MaterialReplayStore) (MaterialReplayState, error) {
-	if !ValidRunID(id) || maxBatches < 1 || maxBatches > MaxJournalPages {
+	if !ValidRunID(id) || opts.MaxBatches < 1 || opts.MaxBatches > MaxJournalPages {
 		return MaterialReplayState{}, errors.New("invalid Content rebuild identifier or batch budget")
 	}
 	state, err := store.LoadMaterialReplay(ctx, id)
 	if err != nil {
 		return state, err
 	}
-	target, err := source.ValidateRange(ctx, state)
+	extend := opts.ExtendTarget && state.CaughtUp()
+	probe := state
+	if extend {
+		probe.Target = MaterialPosition{}
+	}
+	target, err := source.ValidateRange(ctx, probe)
 	if err != nil {
 		return state, err
 	}
@@ -223,13 +247,23 @@ func CatchUpMaterials(ctx context.Context, id string, maxBatches int, source Mat
 		if err != nil {
 			return state, err
 		}
-		if !slices.Equal(target.Partitions, state.Target.Partitions) {
+		if !sameMaterialLog(target, state.Target) || !slices.Equal(target.Partitions, state.Target.Partitions) {
 			if _, err = source.ValidateRange(ctx, state); err != nil {
 				return state, err
 			}
 		}
+	} else if extend {
+		if !state.CanExtendTarget(target) {
+			return state, ErrMaterialReplayRange
+		}
+		if !slices.Equal(target.Partitions, state.Target.Partitions) {
+			if err = store.ExtendMaterialReplayTarget(ctx, id, state, target); err != nil {
+				return state, err
+			}
+			state.Target = target
+		}
 	}
-	for range maxBatches {
+	for range opts.MaxBatches {
 		if state.CaughtUp() {
 			break
 		}

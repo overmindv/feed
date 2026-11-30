@@ -11,6 +11,8 @@ import (
 	"github.com/overmindv/feed/internal/rebuild"
 )
 
+var ErrMaterialReplaySealed = errors.New("a Feed preview already exists; use a new rebuild run")
+
 func (r *Postgres) LoadMaterialReplay(ctx context.Context, id string) (rebuild.MaterialReplayState, error) {
 	var state rebuild.MaterialReplayState
 	var position, target []byte
@@ -46,6 +48,61 @@ func (r *Postgres) StartMaterialReplay(ctx context.Context, id string, target re
 	}
 
 	return r.LoadMaterialReplay(ctx, id)
+}
+
+func lockMaterialReplay(ctx context.Context, tx pgx.Tx, run pg.StringExpression) error {
+	replay := materialReplay
+	lock := replay.SELECT(replay.RunID).WHERE(replay.RunID.EQ(run)).FOR(pg.UPDATE())
+	var id string
+
+	return queryRow(ctx, tx, lock).Scan(&id)
+}
+
+func (r *Postgres) ExtendMaterialReplayTarget(ctx context.Context, id string, before rebuild.MaterialReplayState,
+	target rebuild.MaterialPosition,
+) error {
+	if !before.CanExtendTarget(target) {
+		return rebuild.ErrMaterialReplayRange
+	}
+	old, err := json.Marshal(before.Target)
+	if err != nil {
+		return fmt.Errorf("encode previous Content replay target: %w", err)
+	}
+	next, err := json.Marshal(target)
+	if err != nil {
+		return fmt.Errorf("encode extended Content replay target: %w", err)
+	}
+
+	run, replay := pg.Text(id), materialReplay
+
+	return pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if lockErr := lockMaterialReplay(ctx, tx, run); lockErr != nil {
+			if errors.Is(lockErr, pgx.ErrNoRows) {
+				return ErrMaterialRebuildAdvanced
+			}
+
+			return fmt.Errorf("lock Content replay target: %w", lockErr)
+		}
+		var sealed bool
+		preview := previewRuns.SELECT(previewRuns.RunID).WHERE(previewRuns.RunID.EQ(run))
+		if readErr := queryRow(ctx, tx, pg.SELECT(pg.EXISTS(preview))).Scan(&sealed); readErr != nil {
+			return fmt.Errorf("read Content preview state: %w", readErr)
+		}
+		if sealed {
+			return ErrMaterialReplaySealed
+		}
+		advance := replay.UPDATE(replay.Target).SET(jsonbParam(next)).
+			WHERE(replay.RunID.EQ(run).AND(replay.Position.EQ(jsonbParam(old))).AND(replay.Target.EQ(jsonbParam(old))))
+		tag, updateErr := exec(ctx, tx, advance)
+		if updateErr != nil {
+			return fmt.Errorf("extend Content replay target: %w", updateErr)
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrMaterialRebuildAdvanced
+		}
+
+		return nil
+	})
 }
 
 func (r *Postgres) SaveMaterialReplay(ctx context.Context, id string, before rebuild.MaterialReplayState, batch rebuild.MaterialReplayBatch) error {
