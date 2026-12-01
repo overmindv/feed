@@ -3,6 +3,8 @@
 Сервис ленты активности: read-model событий каталога и задач из Kafka,
 внутренний HTTP API `GET /v1/feed`.
 
+Ограниченная очистка raw payload: [настройки и запуск](docs/raw-retention.md).
+
 ## Jet
 
 PostgreSQL-репозиторий строит запросы из таблиц Jet и выполняет их через pgx.
