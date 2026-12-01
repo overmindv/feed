@@ -16,6 +16,7 @@ func UseSchema(schema string) {
 	FeedEventQuarantine = FeedEventQuarantine.FromSchema(schema)
 	FeedItems = FeedItems.FromSchema(schema)
 	FeedMaterialState = FeedMaterialState.FromSchema(schema)
+	FeedRebuildActivations = FeedRebuildActivations.FromSchema(schema)
 	FeedRebuildCatalogChanges = FeedRebuildCatalogChanges.FromSchema(schema)
 	FeedRebuildCatalogRuns = FeedRebuildCatalogRuns.FromSchema(schema)
 	FeedRebuildMaterialEvents = FeedRebuildMaterialEvents.FromSchema(schema)
@@ -26,6 +27,7 @@ func UseSchema(schema string) {
 	FeedRebuildPreviewCatalogState = FeedRebuildPreviewCatalogState.FromSchema(schema)
 	FeedRebuildPreviewMaterialState = FeedRebuildPreviewMaterialState.FromSchema(schema)
 	FeedRebuildPreviewRuns = FeedRebuildPreviewRuns.FromSchema(schema)
+	FeedRebuildPreviewTaskCards = FeedRebuildPreviewTaskCards.FromSchema(schema)
 	FeedRebuildTaskChanges = FeedRebuildTaskChanges.FromSchema(schema)
 	FeedRebuildTaskRuns = FeedRebuildTaskRuns.FromSchema(schema)
 }

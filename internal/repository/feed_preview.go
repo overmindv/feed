@@ -35,53 +35,59 @@ type FeedPreviewReport struct {
 
 func (r *Postgres) CompareFeedPreview(ctx context.Context, id string) (FeedPreviewReport, error) {
 	var report FeedPreviewReport
-	run := pg.Text(id)
 	err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
-		if _, execErr := tx.Exec(ctx, "SET LOCAL work_mem = '16MB'"); execErr != nil {
-			return fmt.Errorf("bound projection comparison memory: %w", execErr)
-		}
-		// Keep the replay target fixed until the preview is saved.
-		if lockErr := lockMaterialReplay(ctx, tx, run); lockErr != nil {
-			if errors.Is(lockErr, pgx.ErrNoRows) {
-				return ErrFeedPreviewSources
-			}
-
-			return fmt.Errorf("lock Content replay for Feed preview: %w", lockErr)
-		}
-		tag, insertErr := exec(ctx, tx, startFeedPreview(run))
-		if insertErr != nil {
-			return fmt.Errorf("start Feed preview: %w", insertErr)
-		}
-		if tag.RowsAffected() != 0 {
-			if buildErr := buildFeedPreview(ctx, tx, run); buildErr != nil {
-				return buildErr
-			}
-		}
-		readErr := queryRow(ctx, tx, compareFeedPreview(run)).Scan(
-			&report.CatalogWatermark, &report.MaterialWatermark, &report.CatalogCards, &report.MaterialCards,
-			&report.OnlyLive, &report.OnlyPreview, &report.DifferentSortKeys, &report.DifferentFields,
-			&report.DifferentCatalogStates, &report.DifferentMaterialStates, &report.UnresolvedMaterialDates,
-			&report.MaterialQuarantined,
-		)
-		if errors.Is(readErr, pgx.ErrNoRows) {
-			return ErrFeedPreviewSources
-		}
-		if readErr != nil {
-			return fmt.Errorf("compare Feed preview: %w", readErr)
-		}
-
-		report.Tasks, readErr = compareTaskPreview(ctx, tx, run)
+		var readErr error
+		report, readErr = compareFeedPreviewTx(ctx, tx, pg.Text(id))
 
 		return readErr
 	})
 	if err != nil {
 		return FeedPreviewReport{}, err
 	}
+
+	return report, nil
+}
+
+func compareFeedPreviewTx(ctx context.Context, tx pgx.Tx, run pg.StringExpression) (FeedPreviewReport, error) {
+	var report FeedPreviewReport
+	if _, err := tx.Exec(ctx, "SET LOCAL work_mem = '16MB'"); err != nil {
+		return report, fmt.Errorf("bound projection comparison memory: %w", err)
+	}
+	// Keep the replay target fixed until the preview is saved.
+	if err := lockMaterialReplay(ctx, tx, run); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return report, ErrFeedPreviewSources
+		}
+
+		return report, fmt.Errorf("lock Content replay for Feed preview: %w", err)
+	}
+	tag, err := exec(ctx, tx, startFeedPreview(run))
+	if err != nil {
+		return report, fmt.Errorf("start Feed preview: %w", err)
+	}
+	if tag.RowsAffected() != 0 {
+		if buildErr := buildFeedPreview(ctx, tx, run); buildErr != nil {
+			return report, buildErr
+		}
+	}
+	err = queryRow(ctx, tx, compareFeedPreview(run)).Scan(
+		&report.CatalogWatermark, &report.MaterialWatermark, &report.CatalogCards, &report.MaterialCards,
+		&report.OnlyLive, &report.OnlyPreview, &report.DifferentSortKeys, &report.DifferentFields,
+		&report.DifferentCatalogStates, &report.DifferentMaterialStates, &report.UnresolvedMaterialDates,
+		&report.MaterialQuarantined,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return report, ErrFeedPreviewSources
+	}
+	if err != nil {
+		return report, fmt.Errorf("compare Feed preview: %w", err)
+	}
+	report.Tasks, err = compareTaskPreview(ctx, tx, run)
 	report.Matches = report.OnlyLive == 0 && report.OnlyPreview == 0 && report.DifferentSortKeys == 0 &&
 		report.DifferentFields == 0 && report.DifferentCatalogStates == 0 && report.DifferentMaterialStates == 0 &&
 		report.UnresolvedMaterialDates == 0 && !report.MaterialQuarantined
 
-	return report, nil
+	return report, err
 }
 
 func buildFeedPreview(ctx context.Context, tx pgx.Tx, run pg.StringExpression) error {

@@ -241,7 +241,7 @@ func decodeTaskPublication(key string, value []byte) (*domain.TaskPublication, e
 			AggregateType: sourceTask,
 			AggregateID:   e.TaskID,
 			OccurredAt:    e.OccurredAt,
-			Title:         "Новая задача: " + title,
+			Title:         domain.TaskCardTitlePrefix + title,
 			Href:          "/tasks/" + e.TaskID,
 			RawPayload:    raw,
 		},
