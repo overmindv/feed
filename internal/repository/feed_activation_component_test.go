@@ -132,12 +132,18 @@ func TestFeedActivationPreservesCardsBarriersAndProgress(t *testing.T) {
 	newer := previewMaterialEvents()[0]
 	newer.EventID, newer.Version, newer.Title = fixtureMaterialID(112), 9, "Later publication"
 	applyPreviewMaterialFixture(t, store, newer)
+	latest, err := store.ListPage(ctx, 20, nil)
+	if err != nil || !slices.ContainsFunc(latest.Items, func(item domain.FeedItem) bool {
+		return item.Href == "/materials/"+newer.MaterialID && item.Title == newer.Title
+	}) {
+		t.Fatal("newer activity did not reach the feed", err)
+	}
 	report, err = store.ActivateFeedPreview(ctx, previewRunID, activityTestGroup, activationTopics, source)
 	if err != nil || !report.AlreadyActivated {
 		t.Fatal("repeat activation did not return the saved receipt", report, err)
 	}
 	after, err = store.ListPage(ctx, 20, nil)
-	if err != nil || after.Items[0].Title != newer.Title {
+	if err != nil || !reflect.DeepEqual(latest, after) {
 		t.Fatal("repeat activation rolled back newer activity", err)
 	}
 }
