@@ -2,6 +2,8 @@ package domain
 
 const MaterialCardTitlePrefix = "Опубликован материал: "
 
+const TaskCardTitlePrefix = "Новая задача: "
+
 type CatalogCardPresentation struct {
 	Kind        string
 	TitlePrefix string

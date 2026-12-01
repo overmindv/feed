@@ -12,6 +12,22 @@ import (
 )
 
 func (r *Postgres) ReadActivityHeads(ctx context.Context, group string, topics []string, limit int) ([]rebuild.ActivityHead, error) {
+	return readActivityHeads(ctx, r.pool, group, topics, limit)
+}
+
+type activityHeadReader struct {
+	db interface {
+		Query(context.Context, string, ...any) (pgx.Rows, error)
+	}
+}
+
+func (r activityHeadReader) ReadActivityHeads(ctx context.Context, group string, topics []string, limit int) ([]rebuild.ActivityHead, error) {
+	return readActivityHeads(ctx, r.db, group, topics, limit)
+}
+
+func readActivityHeads(ctx context.Context, db interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, group string, topics []string, limit int) ([]rebuild.ActivityHead, error) {
 	filter := make([]pg.Expression, 0, len(topics))
 	for _, topic := range topics {
 		filter = append(filter, pg.Text(topic))
@@ -20,7 +36,7 @@ func (r *Postgres) ReadActivityHeads(ctx context.Context, group string, topics [
 	query, args := h.SELECT(h.Topic, h.Partition, h.FirstOffset, h.HighestOffset, h.Continuous).
 		WHERE(h.ConsumerGroup.EQ(pg.Text(group)).AND(h.Topic.IN(filter...))).
 		LIMIT(int64(limit)).Sql()
-	rows, err := r.pool.Query(ctx, query, args...)
+	rows, err := db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
