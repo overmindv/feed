@@ -12,6 +12,20 @@ import (
 // миграции, логирование, метрики, graceful shutdown) — внутри parker, здесь
 // только бизнес-логика (см. run).
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == listRebuildRunsCommand || os.Args[1] == cleanupRebuildCommand) {
+		var err error
+		if os.Args[1] == listRebuildRunsCommand {
+			err = runListRebuildRuns(os.Args[2:], os.Stdout)
+		} else {
+			err = runCleanupRebuild(os.Args[2:], os.Stdout)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == cleanupRawPayloadCommand {
 		if err := runCleanupRawPayload(os.Args[2:], os.Stdout); err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, err)
