@@ -5,6 +5,7 @@
 
 Ограниченная очистка raw payload: [настройки и запуск](docs/raw-retention.md).
 Временные данные пересборки: [dry-run и безопасная уборка](docs/rebuild-cleanup.md).
+Docker: [контекст, сборка и проверки](docs/docker-build.md).
 
 ## Jet
 

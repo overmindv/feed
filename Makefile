@@ -45,3 +45,8 @@ jet-generate:
 
 jet-check:
 	@sh scripts/jet.sh check
+
+.PHONY: docker-context-check
+
+docker-context-check:
+	@sh tests/contract/docker_context_test.sh
