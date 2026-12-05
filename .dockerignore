@@ -1,0 +1,24 @@
+# В контексте остаются только входы production-сборки.
+**
+!go.mod
+!go.sum
+!cmd/feed/*.go
+!internal/**/*.go
+!migrations/[0-9][0-9][0-9][0-9][0-9][0-9]_*.sql
+!migrations/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]_*.sql
+
+**/*_test.go
+**/testdata
+**/testdata/**
+**/.*
+**/.*/**
+**/bin
+**/bin/**
+**/tmp
+**/tmp/**
+**/reports
+**/reports/**
+**/logs
+**/logs/**
+internal/cmd
+internal/cmd/**

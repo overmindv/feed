@@ -37,6 +37,21 @@ jobs:
           go run ./cmd/feed migrate --dir migrations up
           FEED_TEST_DSN="$DATABASE_URL" make test
       - run: make build
+      - name: Check Docker build context
+        run: make docker-context-check
+      - name: Build runtime image
+        run: docker buildx build --load --tag feed:ci .
+      - name: Smoke runtime image on an isolated database
+        env:
+          TEST_POSTGRES: ${{ job.services.postgres.id }}
+          DATABASE_URL: postgres://postgres@127.0.0.1:5432/feed_image_test?sslmode=disable
+        run: |
+          test "$(docker image inspect feed:ci --format '{{.Config.User}}')" = feed
+          docker exec "$TEST_POSTGRES" createdb -U postgres feed_image_test
+          docker run --rm --network "container:$TEST_POSTGRES" --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -e DATABASE_URL feed:ci migrate --dir migrations up
+          docker run --rm --network "container:$TEST_POSTGRES" --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -e DATABASE_URL feed:ci list-rebuild-runs -limit 1
 
   jet:
     runs-on: ubuntu-latest
