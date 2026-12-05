@@ -67,7 +67,7 @@ mkdir "$work/new"
 go run ./internal/cmd/jetgen "$work/new"
 
 # База должна содержать таблицы из миграций Feed.
-for name in feed_activity_delivery_heads feed_catalog_visibility feed_event_inbox feed_event_quarantine feed_items feed_material_state feed_rebuild_activations feed_rebuild_catalog_changes feed_rebuild_catalog_runs feed_rebuild_material_events feed_rebuild_material_replay feed_rebuild_material_rows feed_rebuild_material_runs feed_rebuild_preview_catalog_cards feed_rebuild_preview_catalog_state feed_rebuild_preview_material_state feed_rebuild_preview_runs feed_rebuild_preview_task_cards feed_rebuild_task_changes feed_rebuild_task_runs; do
+for name in feed_activity_delivery_heads feed_catalog_visibility feed_event_inbox feed_event_quarantine feed_items feed_material_state feed_rebuild_activations feed_rebuild_catalog_changes feed_rebuild_catalog_runs feed_rebuild_material_events feed_rebuild_material_replay feed_rebuild_material_rows feed_rebuild_material_runs feed_rebuild_preview_catalog_cards feed_rebuild_preview_catalog_state feed_rebuild_preview_material_state feed_rebuild_preview_runs feed_rebuild_preview_task_cards feed_rebuild_runs feed_rebuild_task_changes feed_rebuild_task_runs; do
     for package in model table; do
         test -s "$work/new/$package/$name.go" || {
             echo "Missing generated $package/$name.go; check Feed migrations." >&2

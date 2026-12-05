@@ -28,6 +28,7 @@ func UseSchema(schema string) {
 	FeedRebuildPreviewMaterialState = FeedRebuildPreviewMaterialState.FromSchema(schema)
 	FeedRebuildPreviewRuns = FeedRebuildPreviewRuns.FromSchema(schema)
 	FeedRebuildPreviewTaskCards = FeedRebuildPreviewTaskCards.FromSchema(schema)
+	FeedRebuildRuns = FeedRebuildRuns.FromSchema(schema)
 	FeedRebuildTaskChanges = FeedRebuildTaskChanges.FromSchema(schema)
 	FeedRebuildTaskRuns = FeedRebuildTaskRuns.FromSchema(schema)
 }
