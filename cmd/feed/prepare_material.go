@@ -74,7 +74,13 @@ func runPrepareMaterial(args []string, output io.Writer) error {
 	}
 	defer pool.Close()
 
-	checkpoint, err := rebuild.StageMaterials(ctx, snapshot, positioner, repository.New(pool, false), *id, *pages)
+	store := repository.New(pool, false)
+	lease, guardErr := protectRebuildOperation(ctx, store, *id)
+	if guardErr != nil {
+		return guardErr
+	}
+	defer lease.Close()
+	checkpoint, err := rebuild.StageMaterials(ctx, snapshot, positioner, store, *id, *pages)
 	if err != nil {
 		if errors.Is(err, rebuild.ErrMaterialPosition) || errors.Is(err, rebuild.ErrMaterialSnapshot) ||
 			errors.Is(err, repository.ErrMaterialRebuildAdvanced) {

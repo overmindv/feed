@@ -4,6 +4,7 @@
 внутренний HTTP API `GET /v1/feed`.
 
 Ограниченная очистка raw payload: [настройки и запуск](docs/raw-retention.md).
+Временные данные пересборки: [dry-run и безопасная уборка](docs/rebuild-cleanup.md).
 
 ## Jet
 

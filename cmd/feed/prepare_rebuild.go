@@ -57,6 +57,11 @@ func runPrepareJournal(command string, args []string, output io.Writer) error {
 			return openErr
 		}
 		defer journal.CloseIdleConnections()
+		lease, guardErr := protectRebuildOperation(ctx, repo, *id)
+		if guardErr != nil {
+			return guardErr
+		}
+		defer lease.Close()
 		checkpoint, err = rebuild.StageCatalog(ctx, journal, repo, *id, *pages)
 	} else {
 		journal, openErr := rebuild.NewTaskJournal(os.Getenv("FEED_TASKS_URL"), os.Getenv("TASKS_ACTIVITY_TOKEN"), *allowHTTP)
@@ -64,6 +69,11 @@ func runPrepareJournal(command string, args []string, output io.Writer) error {
 			return openErr
 		}
 		defer journal.CloseIdleConnections()
+		lease, guardErr := protectRebuildOperation(ctx, repo, *id)
+		if guardErr != nil {
+			return guardErr
+		}
+		defer lease.Close()
 		checkpoint, err = rebuild.StageTasks(ctx, journal, repo, *id, *pages)
 	}
 	if err != nil {

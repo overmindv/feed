@@ -54,7 +54,13 @@ func runActivateRebuild(args []string, output io.Writer) error {
 		return errors.New("cannot open Feed database for activation")
 	}
 	defer pool.Close()
-	report, err := repository.New(pool, false).ActivateFeedPreview(ctx, *id, group, topics, rebuild.NewKafkaActivityPositionSource(kafka))
+	store := repository.New(pool, false)
+	lease, guardErr := protectRebuildOperation(ctx, store, *id)
+	if guardErr != nil {
+		return guardErr
+	}
+	defer lease.Close()
+	report, err := store.ActivateFeedPreview(ctx, *id, group, topics, rebuild.NewKafkaActivityPositionSource(kafka))
 	if err != nil {
 		if errors.Is(err, repository.ErrFeedActivationNotReady) || errors.Is(err, repository.ErrFeedPreviewSources) ||
 			errors.Is(err, repository.ErrFeedPreviewConflict) || errors.Is(err, rebuild.ErrActivityMoved) ||

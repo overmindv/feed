@@ -65,8 +65,14 @@ func runCatchUpMaterial(args []string, output io.Writer) error {
 	}
 	defer pool.Close()
 
+	store := repository.New(pool, false)
+	lease, guardErr := protectRebuildOperation(ctx, store, *id)
+	if guardErr != nil {
+		return guardErr
+	}
+	defer lease.Close()
 	options := rebuild.MaterialCatchUpOptions{MaxBatches: *batches, ExtendTarget: *extendTarget}
-	state, err := rebuild.CatchUpMaterials(ctx, *id, options, source, repository.New(pool, false))
+	state, err := rebuild.CatchUpMaterials(ctx, *id, options, source, store)
 	if err != nil {
 		if errors.Is(err, rebuild.ErrMaterialReplaySnapshot) || errors.Is(err, rebuild.ErrMaterialReplayRange) ||
 			errors.Is(err, rebuild.ErrMaterialReplayBatch) || errors.Is(err, rebuild.ErrMaterialPosition) ||
