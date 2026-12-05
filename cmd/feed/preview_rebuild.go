@@ -38,7 +38,13 @@ func runPreviewRebuild(args []string, output io.Writer) error {
 	}
 	defer pool.Close()
 
-	report, err := repository.New(pool, false).CompareFeedPreview(ctx, *id)
+	store := repository.New(pool, false)
+	lease, guardErr := protectRebuildOperation(ctx, store, *id)
+	if guardErr != nil {
+		return guardErr
+	}
+	defer lease.Close()
+	report, err := store.CompareFeedPreview(ctx, *id)
 	if err != nil {
 		if errors.Is(err, repository.ErrFeedPreviewSources) || errors.Is(err, repository.ErrFeedPreviewConflict) {
 			return err
