@@ -86,7 +86,7 @@ func (h *Handler) listPage(w http.ResponseWriter, r *http.Request, query url.Val
 
 	page, err := h.service.ListPage(r.Context(), limit, after)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r.Context(), err)
 
 		return
 	}

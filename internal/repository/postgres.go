@@ -2,12 +2,12 @@ package repository
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 
 	pg "github.com/go-jet/jet/v2/postgres"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/overmindv/feed/internal/domain"
@@ -116,6 +116,11 @@ func (r *Postgres) ListItems(ctx context.Context, limit, offset int) ([]domain.F
 	if err != nil {
 		return nil, fmt.Errorf("list feed items: %w", err)
 	}
+
+	return readFeedItems(rows)
+}
+
+func readFeedItems(rows pgx.Rows) ([]domain.FeedItem, error) {
 	defer rows.Close()
 
 	items := make([]domain.FeedItem, 0)
@@ -128,7 +133,7 @@ func (r *Postgres) ListItems(ctx context.Context, limit, offset int) ([]domain.F
 		}
 		items = append(items, item)
 	}
-	if err := rows.Err(); err != nil && !errors.Is(err, context.Canceled) {
+	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate feed items: %w", err)
 	}
 
