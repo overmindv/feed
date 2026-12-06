@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -87,7 +88,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 
 	items, err := h.service.ListFeed(r.Context(), limit, offset)
 	if err != nil {
-		h.writeError(w, err)
+		h.writeError(w, r.Context(), err)
 
 		return
 	}
@@ -111,7 +112,10 @@ func cards(items []domain.FeedItem) []item {
 	return out
 }
 
-func (h *Handler) writeError(w http.ResponseWriter, err error) {
+func (h *Handler) writeError(w http.ResponseWriter, ctx context.Context, err error) {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return
+	}
 	var public *apperror.Error
 	if errors.As(err, &public) {
 		writeJSON(w, public.Status, public)
