@@ -120,6 +120,55 @@ func TestStageTasksRejectsIncompletePagesBeforeWriting(t *testing.T) {
 	}
 }
 
+func TestStageTasksKeepsCheckpointOnUnconfirmedIdentity(t *testing.T) {
+	t.Parallel()
+
+	const both = "both"
+	for _, missing := range []string{"event_id", "occurred_at", both} {
+		t.Run(missing, func(t *testing.T) {
+			t.Parallel()
+
+			first := taskChange(1, TaskPublished)
+			second := taskChange(2, TaskPublished)
+			legacy := map[string]any{
+				"revision": 2, "event_id": second.EventID, "occurred_at": second.OccurredAt,
+				"event_type": TaskPublished, "task_id": taskFixtureID, "task_version_id": versionID,
+				"title": second.Title, "identity_confirmed": false,
+			}
+			if missing == "event_id" || missing == both {
+				legacy["event_id"] = nil
+			}
+			if missing == "occurred_at" || missing == both {
+				legacy["occurred_at"] = nil
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var change any = first
+				through := 1
+				if r.URL.Query().Get("after") == "1" {
+					change, through = legacy, 2
+				}
+				if err := json.NewEncoder(w).Encode(map[string]any{
+					"watermark": 2, "through": through, "more": through == 1, "changes": []any{change},
+				}); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer server.Close()
+			source, err := NewTaskJournal(server.URL, strings.Repeat("x", 32), true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer source.CloseIdleConnections()
+			store := &taskStageFixture{}
+			checkpoint, err := StageTasks(t.Context(), source, store, fixtureRun, 2)
+			if !errors.Is(err, ErrTaskJournalGap) || checkpoint != (TaskCheckpoint{Watermark: 2, Through: 1}) ||
+				store.checkpoint != checkpoint || len(store.saved) != 1 || store.saved[0] != first {
+				t.Fatal("unconfirmed history changed the last accepted page", checkpoint, store.saved, err)
+			}
+		})
+	}
+}
+
 type taskSourceFunc func(context.Context, *int64, int64) (TaskPage, error)
 
 func (fn taskSourceFunc) ReadTaskPage(ctx context.Context, watermark *int64, after int64) (TaskPage, error) {
