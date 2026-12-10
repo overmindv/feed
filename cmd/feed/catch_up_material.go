@@ -6,8 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
-	"os/signal"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -55,7 +53,7 @@ func runCatchUpMaterial(args []string, output io.Writer) error {
 	source := rebuild.NewKafkaMaterialReplay(positioner, kafkaOptions, consumer.DecodeMaterialRecord)
 	defer source.Close()
 
-	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signals, stop := parker.SignalContext(context.Background())
 	defer stop()
 	ctx, cancel := context.WithTimeout(signals, 2*time.Minute)
 	defer cancel()

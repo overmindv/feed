@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -64,7 +63,7 @@ func runPrepareMaterial(args []string, output io.Writer) error {
 		return err
 	}
 
-	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signals, stop := parker.SignalContext(context.Background())
 	defer stop()
 	ctx, cancel := context.WithTimeout(signals, 2*time.Minute)
 	defer cancel()

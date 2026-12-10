@@ -7,13 +7,12 @@ import (
 	"flag"
 	"io"
 	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/overmindv/feed/internal/rebuild"
 	"github.com/overmindv/feed/internal/repository"
+	"github.com/overmindv/parker"
 )
 
 const (
@@ -32,7 +31,7 @@ func runListRebuildRuns(args []string, output io.Writer) error {
 		*limit > repository.MaxRebuildRunPage || (*after != "" && !rebuild.ValidRunID(*after)) {
 		return errors.New(listRebuildRunsUsage)
 	}
-	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals, stop := parker.SignalContext(context.Background())
 	defer stop()
 	ctx, cancel := context.WithTimeout(signals, 15*time.Second)
 	defer cancel()
@@ -62,7 +61,7 @@ func runCleanupRebuild(args []string, output io.Writer) error {
 		(*apply && *confirm != *id) || (!*apply && *confirm != "") {
 		return errors.New(cleanupRebuildUsage)
 	}
-	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals, stop := parker.SignalContext(context.Background())
 	defer stop()
 	ctx, cancel := context.WithTimeout(signals, 2*time.Minute)
 	defer cancel()
