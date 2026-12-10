@@ -52,7 +52,11 @@ type Router interface {
 // Register регистрирует токен-защищённый внутренний API ленты.
 // Liveness/readiness/metrics/middleware предоставляет parker.
 func Register(router Router, feed *service.Service, gatewayToken string, logger *slog.Logger) {
-	h := &Handler{service: feed, logger: logger, gatewayToken: gatewayToken}
+	h := &Handler{
+		service:      feed,
+		logger:       logger,
+		gatewayToken: gatewayToken,
+	}
 	router.Handle("GET /v1/feed", h.auth(http.HandlerFunc(h.list)))
 }
 
@@ -92,7 +96,11 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	writeJSON(w, http.StatusOK, listResponse{Items: cards(items), Limit: limit, Offset: offset})
+	writeJSON(w, http.StatusOK, listResponse{
+		Items:  cards(items),
+		Limit:  limit,
+		Offset: offset,
+	})
 }
 
 func cards(items []domain.FeedItem) []item {

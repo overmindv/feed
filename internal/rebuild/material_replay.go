@@ -86,7 +86,11 @@ type KafkaMaterialReplay struct {
 }
 
 func NewKafkaMaterialReplay(info *KafkaMaterialPositioner, opts []kgo.Opt, decode materialDecoder) *KafkaMaterialReplay {
-	return &KafkaMaterialReplay{info: info, opts: slices.Clone(opts), decode: decode}
+	return &KafkaMaterialReplay{
+		info:   info,
+		opts:   slices.Clone(opts),
+		decode: decode,
+	}
 }
 
 func (r *KafkaMaterialReplay) Close() {
@@ -211,9 +215,14 @@ func decodeReplayBatch(state MaterialReplayState, records iter.Seq[*kgo.Record],
 		progress = true
 		if change.AggregateVersion > state.Watermark {
 			events = append(events, MaterialReplayEvent{
-				Partition: record.Partition, Offset: record.Offset, EventID: change.EventID,
-				MaterialID: change.MaterialID, Version: change.AggregateVersion, OccurredAt: change.OccurredAt,
-				RevisionID: change.RevisionID, Title: change.Title,
+				Partition:  record.Partition,
+				Offset:     record.Offset,
+				EventID:    change.EventID,
+				MaterialID: change.MaterialID,
+				Version:    change.AggregateVersion,
+				OccurredAt: change.OccurredAt,
+				RevisionID: change.RevisionID,
+				Title:      change.Title,
 			})
 		}
 	}
@@ -221,7 +230,10 @@ func decodeReplayBatch(state MaterialReplayState, records iter.Seq[*kgo.Record],
 		return MaterialReplayBatch{}, ErrMaterialReplayBatch
 	}
 
-	return MaterialReplayBatch{Position: next, Events: events}, nil
+	return MaterialReplayBatch{
+		Position: next,
+		Events:   events,
+	}, nil
 }
 
 func CatchUpMaterials(ctx context.Context, id string, opts MaterialCatchUpOptions, source MaterialReplaySource,

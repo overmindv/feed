@@ -50,7 +50,10 @@ func NewKafkaMaterialPositioner(client *kgo.Client, topic string) (*KafkaMateria
 		return nil, ErrMaterialPosition
 	}
 
-	return &KafkaMaterialPositioner{client: client, topic: topic}, nil
+	return &KafkaMaterialPositioner{
+		client: client,
+		topic:  topic,
+	}, nil
 }
 
 func (p *KafkaMaterialPositioner) CaptureMaterialPosition(ctx context.Context) (MaterialPosition, error) {
@@ -86,13 +89,19 @@ func (p *KafkaMaterialPositioner) inspectLog(ctx context.Context, includeStart b
 		partitions[i].NextOffset = offsets[partitions[i].Partition]
 	}
 
-	return MaterialPosition{Topic: p.topic, TopicID: hex.EncodeToString(id[:]), Partitions: partitions}, start, nil
+	return MaterialPosition{
+		Topic:      p.topic,
+		TopicID:    hex.EncodeToString(id[:]),
+		Partitions: partitions,
+	}, start, nil
 }
 
 func (p *KafkaMaterialPositioner) topology(ctx context.Context) ([16]byte, []MaterialPartition, error) {
 	query := kmsg.NewPtrMetadataRequest()
 	query.AllowAutoTopicCreation = false
-	query.Topics = []kmsg.MetadataRequestTopic{{Topic: &p.topic}}
+	query.Topics = []kmsg.MetadataRequestTopic{{
+		Topic: &p.topic,
+	}}
 	res, err := p.client.Request(ctx, query)
 	reply, ok := res.(*kmsg.MetadataResponse)
 	if err != nil || !ok || len(reply.Topics) != 1 {
@@ -108,7 +117,10 @@ func (p *KafkaMaterialPositioner) topology(ctx context.Context) ([16]byte, []Mat
 		if partition.ErrorCode != 0 || partition.Partition < 0 || partition.Leader < 0 || partition.LeaderEpoch < 0 {
 			return [16]byte{}, nil, ErrMaterialPosition
 		}
-		partitions = append(partitions, MaterialPartition{Partition: partition.Partition, LeaderEpoch: partition.LeaderEpoch})
+		partitions = append(partitions, MaterialPartition{
+			Partition:   partition.Partition,
+			LeaderEpoch: partition.LeaderEpoch,
+		})
 	}
 	sort.Slice(partitions, func(i, j int) bool { return partitions[i].Partition < partitions[j].Partition })
 	for i := 1; i < len(partitions); i++ {
@@ -123,12 +135,17 @@ func (p *KafkaMaterialPositioner) topology(ctx context.Context) ([16]byte, []Mat
 func (p *KafkaMaterialPositioner) readOffsets(ctx context.Context, partitions []MaterialPartition, timestamp int64) (map[int32]int64, error) {
 	query := kmsg.NewPtrListOffsetsRequest()
 	query.IsolationLevel = 1 // Use the last stable offset so pending transactions are not skipped.
-	topic := kmsg.ListOffsetsRequestTopic{Topic: p.topic, Partitions: make([]kmsg.ListOffsetsRequestTopicPartition, len(partitions))}
+	topic := kmsg.ListOffsetsRequestTopic{
+		Topic:      p.topic,
+		Partitions: make([]kmsg.ListOffsetsRequestTopicPartition, len(partitions)),
+	}
 	epochs := make(map[int32]int32, len(partitions))
 	for i, partition := range partitions {
 		epochs[partition.Partition] = partition.LeaderEpoch
 		topic.Partitions[i] = kmsg.ListOffsetsRequestTopicPartition{
-			Partition: partition.Partition, CurrentLeaderEpoch: partition.LeaderEpoch, Timestamp: timestamp,
+			Partition:          partition.Partition,
+			CurrentLeaderEpoch: partition.LeaderEpoch,
+			Timestamp:          timestamp,
 		}
 	}
 	query.Topics = []kmsg.ListOffsetsRequestTopic{topic}

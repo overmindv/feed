@@ -20,5 +20,9 @@ func LoadRawRetention() (RawRetention, error) {
 		return RawRetention{}, errors.New("invalid Feed raw payload retention; use a boolean flag, 1 to 365 days and 1 to 1000 rows")
 	}
 
-	return RawRetention{Enabled: enabled, KeepFor: time.Duration(days) * 24 * time.Hour, BatchSize: batch}, nil
+	return RawRetention{
+		Enabled:   enabled,
+		KeepFor:   time.Duration(days) * 24 * time.Hour,
+		BatchSize: batch,
+	}, nil
 }

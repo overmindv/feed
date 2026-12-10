@@ -50,7 +50,9 @@ func runCleanupRawPayload(args []string, output io.Writer) error {
 		Cutoff  time.Time `json:"cutoff"`
 		Rows    int64     `json:"cleared_rows"`
 		Batches int       `json:"batches"`
-	}{Cutoff: cutoff}
+	}{
+		Cutoff: cutoff,
+	}
 	for range *batches {
 		changed, cleanupErr := store.ExpireRawPayload(ctx, cutoff, cfg.BatchSize)
 		if cleanupErr != nil {

@@ -58,7 +58,11 @@ func decodeCursor(value string) (*domain.FeedCursor, bool) {
 		return nil, false
 	}
 
-	return &domain.FeedCursor{OccurredAt: timestamp, ID: fields[2], Material: fields[3] == "m"}, true
+	return &domain.FeedCursor{
+		OccurredAt: timestamp,
+		ID:         fields[2],
+		Material:   fields[3] == "m",
+	}, true
 }
 
 func (h *Handler) listPage(w http.ResponseWriter, r *http.Request, query url.Values) {
@@ -90,7 +94,10 @@ func (h *Handler) listPage(w http.ResponseWriter, r *http.Request, query url.Val
 
 		return
 	}
-	response := listResponse{Items: cards(page.Items), Limit: limit}
+	response := listResponse{
+		Items: cards(page.Items),
+		Limit: limit,
+	}
 	if page.Next != nil {
 		response.NextCursor = encodeCursor(*page.Next)
 	}

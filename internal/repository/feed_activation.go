@@ -29,8 +29,12 @@ func (r *Postgres) ActivateFeedPreview(ctx context.Context, id, group string, to
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	report := FeedActivationReport{RunID: id}
-	err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+	report := FeedActivationReport{
+		RunID: id,
+	}
+	err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{
+		IsoLevel: pgx.RepeatableRead,
+	}, func(tx pgx.Tx) error {
 		// Эти режимы запрещают запись, но не мешают SELECT и старым MVCC-снимкам.
 		// NOWAIT не ставит служебную операцию в очередь за рабочим consumer.
 		if _, lockErr := tx.Exec(ctx, `LOCK TABLE feed_items, feed_catalog_visibility, feed_material_state,
@@ -72,7 +76,9 @@ func (r *Postgres) ActivateFeedPreview(ctx context.Context, id, group string, to
 		if taskMismatch {
 			return ErrFeedActivationNotReady
 		}
-		positions, positionErr := rebuild.CheckActivityPositions(ctx, group, topics, source, activityHeadReader{db: tx})
+		positions, positionErr := rebuild.CheckActivityPositions(ctx, group, topics, source, activityHeadReader{
+			db: tx,
+		})
 		if positionErr != nil {
 			return positionErr
 		}
@@ -85,7 +91,9 @@ func (r *Postgres) ActivateFeedPreview(ctx context.Context, id, group string, to
 		if installErr := installFeedProjection(ctx, tx, run); installErr != nil {
 			return installErr
 		}
-		after, positionErr := rebuild.CheckActivityPositions(ctx, group, topics, source, activityHeadReader{db: tx})
+		after, positionErr := rebuild.CheckActivityPositions(ctx, group, topics, source, activityHeadReader{
+			db: tx,
+		})
 		if positionErr != nil {
 			return positionErr
 		}

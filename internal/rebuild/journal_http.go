@@ -38,9 +38,13 @@ func newJournalHTTP(address, token, path, urlEnv, tokenEnv string, allowHTTP boo
 	endpoint.Path = path
 
 	return &journalHTTP{
-		endpoint: *endpoint, token: token,
+		endpoint: *endpoint,
+		token:    token,
 		client: &http.Client{
-			Transport:     &http.Transport{MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second},
+			Transport: &http.Transport{
+				MaxIdleConnsPerHost: 2,
+				IdleConnTimeout:     30 * time.Second,
+			},
 			Timeout:       10 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},

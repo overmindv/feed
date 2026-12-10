@@ -71,7 +71,10 @@ func runCatchUpMaterial(args []string, output io.Writer) error {
 		return guardErr
 	}
 	defer lease.Close()
-	options := rebuild.MaterialCatchUpOptions{MaxBatches: *batches, ExtendTarget: *extendTarget}
+	options := rebuild.MaterialCatchUpOptions{
+		MaxBatches:   *batches,
+		ExtendTarget: *extendTarget,
+	}
 	state, err := rebuild.CatchUpMaterials(ctx, *id, options, source, store)
 	if err != nil {
 		if errors.Is(err, rebuild.ErrMaterialReplaySnapshot) || errors.Is(err, rebuild.ErrMaterialReplayRange) ||

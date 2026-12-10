@@ -56,7 +56,9 @@ func (r *Postgres) ListPage(ctx context.Context, limit int, after *domain.FeedCu
 	}
 	defer rows.Close()
 
-	page := domain.FeedPage{Items: make([]domain.FeedItem, 0, limit)}
+	page := domain.FeedPage{
+		Items: make([]domain.FeedItem, 0, limit),
+	}
 	var last domain.FeedCursor
 	for rows.Next() {
 		if len(page.Items) == limit {
@@ -71,7 +73,11 @@ func (r *Postgres) ListPage(ctx context.Context, limit int, after *domain.FeedCu
 			return domain.FeedPage{}, fmt.Errorf("scan feed page: %w", scanErr)
 		}
 		page.Items = append(page.Items, card)
-		last = domain.FeedCursor{OccurredAt: card.OccurredAt, ID: card.ID, Material: material}
+		last = domain.FeedCursor{
+			OccurredAt: card.OccurredAt,
+			ID:         card.ID,
+			Material:   material,
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return domain.FeedPage{}, fmt.Errorf("iterate feed page: %w", err)

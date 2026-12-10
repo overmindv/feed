@@ -36,7 +36,9 @@ func (r *Postgres) InspectRebuildRun(ctx context.Context, id string) (RebuildRun
 		tables := rebuildStageTables()
 		report.Tables = make([]RebuildTableCount, 0, len(tables))
 		for _, stage := range tables {
-			count := RebuildTableCount{Table: stage.table.TableName()}
+			count := RebuildTableCount{
+				Table: stage.table.TableName(),
+			}
 			if err = queryRow(ctx, tx, stage.count(id)).Scan(&count.Rows, &count.RowBytes); err != nil {
 				return fmt.Errorf("count rebuild staging rows: %w", err)
 			}
@@ -60,10 +62,14 @@ func (r *Postgres) CleanupRebuildBatch(ctx context.Context, id string, batchSize
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	report := RebuildCleanupBatch{RunID: id}
+	report := RebuildCleanupBatch{
+		RunID: id,
+	}
 	for range 2 {
 		marked := false
-		err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{
+			IsoLevel: pgx.ReadCommitted,
+		}, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '4s'"); err != nil {
 				return err
 			}

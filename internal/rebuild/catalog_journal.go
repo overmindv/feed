@@ -58,7 +58,9 @@ func NewCatalogJournal(address, token string, allowHTTP bool) (*CatalogJournal, 
 		return nil, err
 	}
 
-	return &CatalogJournal{journalHTTP: transport}, nil
+	return &CatalogJournal{
+		journalHTTP: transport,
+	}, nil
 }
 
 type catalogEntry struct {
@@ -101,9 +103,12 @@ func (j *CatalogJournal) ReadCatalogPage(ctx context.Context, watermark *int64, 
 		return CatalogPage{}, ErrCatalogJournalGap
 	}
 	page := CatalogPage{
-		Checkpoint: Checkpoint{Watermark: *wire.Watermark, Through: *wire.Through},
-		More:       *wire.More,
-		Changes:    make([]CatalogChange, 0, len(wire.Events)),
+		Checkpoint: Checkpoint{
+			Watermark: *wire.Watermark,
+			Through:   *wire.Through,
+		},
+		More:    *wire.More,
+		Changes: make([]CatalogChange, 0, len(wire.Events)),
 	}
 	for i := range wire.Events {
 		change, ok := wire.Events[i].change()
@@ -122,8 +127,13 @@ func (e *catalogEntry) change() (CatalogChange, bool) {
 		return CatalogChange{}, false
 	}
 	change := CatalogChange{
-		Revision: e.Revision, EventID: e.EventID, EventType: e.EventType, OccurredAt: e.OccurredAt,
-		AggregateType: e.AggregateType, AggregateID: e.AggregateID, AggregateVersion: e.AggregateVersion,
+		Revision:         e.Revision,
+		EventID:          e.EventID,
+		EventType:        e.EventType,
+		OccurredAt:       e.OccurredAt,
+		AggregateType:    e.AggregateType,
+		AggregateID:      e.AggregateID,
+		AggregateVersion: e.AggregateVersion,
 	}
 	prefix := "catalog." + e.AggregateType + "."
 	switch e.EventType {

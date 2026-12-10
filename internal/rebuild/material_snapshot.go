@@ -56,7 +56,11 @@ func NewMaterialSnapshot(address, token, caFile string, allowInsecure bool) (*Ma
 		return nil, errors.New("cannot open Content snapshot client")
 	}
 
-	return &MaterialSnapshot{conn: conn, rpc: pb.NewContentServiceClient(conn), token: token}, nil
+	return &MaterialSnapshot{
+		conn:  conn,
+		rpc:   pb.NewContentServiceClient(conn),
+		token: token,
+	}, nil
 }
 
 func materialCredentials(caFile string, allowInsecure bool) (credentials.TransportCredentials, error) {
@@ -67,7 +71,9 @@ func materialCredentials(caFile string, allowInsecure bool) (credentials.Transpo
 
 		return insecure.NewCredentials(), nil
 	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	cfg := &tls.Config{
+		MinVersion: tls.VersionTLS12,
+	}
 	if caFile != "" {
 		pem, err := readMaterialCA(caFile)
 		if err != nil {
@@ -103,7 +109,9 @@ func (s *MaterialSnapshot) ReadMaterialPage(ctx context.Context, watermark *int6
 	defer cancel()
 	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("authorization", "Bearer "+s.token))
 	reply, err := s.rpc.SnapshotMaterials(ctx, &pb.SnapshotMaterialsRequest{
-		Watermark: watermark, AfterId: after, PageSize: materialSnapshotSize,
+		Watermark: watermark,
+		AfterId:   after,
+		PageSize:  materialSnapshotSize,
 	})
 	if err != nil {
 		return MaterialPage{}, fmt.Errorf("content snapshot returned %s", status.Code(err))
@@ -111,8 +119,11 @@ func (s *MaterialSnapshot) ReadMaterialPage(ctx context.Context, watermark *int6
 	if reply == nil || len(reply.GetEntries()) > materialSnapshotSize {
 		return MaterialPage{}, ErrMaterialSnapshot
 	}
-	page := MaterialPage{Watermark: reply.GetWatermark(), NextAfterID: reply.GetNextAfterId(),
-		Rows: make([]MaterialRow, 0, len(reply.GetEntries()))}
+	page := MaterialPage{
+		Watermark:   reply.GetWatermark(),
+		NextAfterID: reply.GetNextAfterId(),
+		Rows:        make([]MaterialRow, 0, len(reply.GetEntries())),
+	}
 	for _, entry := range reply.GetEntries() {
 		row, ok := materialSnapshotRow(entry)
 		if !ok {
@@ -129,8 +140,10 @@ func materialSnapshotRow(entry *pb.MaterialSnapshotEntry) (MaterialRow, bool) {
 		return MaterialRow{}, false
 	}
 	row := MaterialRow{
-		MaterialID: entry.GetMaterialId(), RevisionID: entry.GetRevisionId(),
-		Version: entry.GetVersion(), Tombstone: entry.GetTombstone(),
+		MaterialID: entry.GetMaterialId(),
+		RevisionID: entry.GetRevisionId(),
+		Version:    entry.GetVersion(),
+		Tombstone:  entry.GetTombstone(),
 	}
 	if stamp := entry.GetActivityOccurredAt(); stamp != nil {
 		if stamp.CheckValid() != nil || stamp.AsTime().IsZero() {

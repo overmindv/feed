@@ -35,7 +35,9 @@ type FeedPreviewReport struct {
 
 func (r *Postgres) CompareFeedPreview(ctx context.Context, id string) (FeedPreviewReport, error) {
 	var report FeedPreviewReport
-	err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+	err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{
+		IsoLevel: pgx.RepeatableRead,
+	}, func(tx pgx.Tx) error {
 		var readErr error
 		report, readErr = compareFeedPreviewTx(ctx, tx, pg.Text(id))
 
@@ -127,8 +129,10 @@ func previewCatalogRendering() ([]byte, error) {
 		for _, action := range []string{"created", updatedAction} {
 			p := domain.CatalogPresentation(aggregate, action == updatedAction)
 			items = append(items, rendering{
-				EventType: "catalog." + aggregate + "." + action,
-				Kind:      p.Kind, TitlePrefix: p.TitlePrefix, HrefPrefix: p.HrefPrefix,
+				EventType:   "catalog." + aggregate + "." + action,
+				Kind:        p.Kind,
+				TitlePrefix: p.TitlePrefix,
+				HrefPrefix:  p.HrefPrefix,
 			})
 		}
 	}
