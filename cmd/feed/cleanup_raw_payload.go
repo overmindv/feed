@@ -7,12 +7,12 @@ import (
 	"flag"
 	"io"
 	"os"
-	"os/signal"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/overmindv/feed/internal/config"
 	"github.com/overmindv/feed/internal/repository"
+	"github.com/overmindv/parker"
 )
 
 const cleanupRawPayloadCommand = "cleanup-raw-payload"
@@ -35,7 +35,7 @@ func runCleanupRawPayload(args []string, output io.Writer) error {
 	if dsn == "" {
 		return errors.New("DATABASE_URL is required for raw payload cleanup")
 	}
-	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signals, stop := parker.SignalContext(context.Background())
 	defer stop()
 	ctx, cancel := context.WithTimeout(signals, 35*time.Second)
 	defer cancel()

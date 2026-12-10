@@ -8,7 +8,7 @@ require (
 	github.com/jackc/pgx/v5 v5.10.0
 	github.com/lib/pq v1.12.3
 	github.com/overmindv/content v0.0.0-20261123215156-7ad5ca3bd96a
-	github.com/overmindv/parker v0.3.0
+	github.com/overmindv/parker v0.4.0
 	github.com/prometheus/client_golang v1.24.1
 	github.com/twmb/franz-go v1.21.6
 	github.com/twmb/franz-go/pkg/kmsg v1.13.1

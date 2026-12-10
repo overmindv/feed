@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
-	"os/signal"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -41,7 +39,7 @@ func runCheckActivityPositions(args []string, output io.Writer) error {
 	}
 	defer kafka.Close()
 
-	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signals, stop := parker.SignalContext(context.Background())
 	defer stop()
 	ctx, cancel := context.WithTimeout(signals, 30*time.Second)
 	defer cancel()

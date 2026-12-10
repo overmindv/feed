@@ -6,7 +6,6 @@ import (
 	"flag"
 	"io"
 	"os"
-	"os/signal"
 	"regexp"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/overmindv/feed/internal/consumer"
 	"github.com/overmindv/feed/internal/domain"
 	"github.com/overmindv/feed/internal/repository"
+	"github.com/overmindv/parker"
 )
 
 var topicName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,249}$`)
@@ -32,7 +32,7 @@ func runReplay(args []string, input io.Reader) error {
 		return err
 	}
 
-	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signals, stop := parker.SignalContext(context.Background())
 	defer stop()
 	ctx, cancel := context.WithTimeout(signals, 15*time.Second)
 	defer cancel()
