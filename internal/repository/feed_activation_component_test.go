@@ -149,6 +149,48 @@ func TestFeedActivationPreservesCardsBarriersAndProgress(t *testing.T) {
 }
 
 //nolint:paralleltest // Подпроверки используют отдельные схемы PostgreSQL.
+func TestFeedCursorSurvivesActivationAndNewEvents(t *testing.T) {
+	for _, limit := range []int{1, 2} {
+		t.Run(fmt.Sprintf("limit_%d", limit), func(t *testing.T) { //nolint:paralleltest // Миграции используют общее расширение pgcrypto.
+			pool, store, source := activationFixture(t)
+			ctx := t.Context()
+			before, err := store.ListPage(ctx, 20, nil)
+			if err != nil || len(before.Items) != 5 {
+				t.Fatal("unexpected active fixture", before, err)
+			}
+			first, err := store.ListPage(ctx, limit, nil)
+			if err != nil || first.Next == nil || !reflect.DeepEqual(first.Items, before.Items[:limit]) {
+				t.Fatal("could not read the initial cursor", first, err)
+			}
+			if _, err = store.ActivateFeedPreview(ctx, previewRunID, activityTestGroup, activationTopics, source); err != nil {
+				t.Fatal(err)
+			}
+			insertFeedCard(t, pool, fixtureMaterialID(121), before.Items[0].OccurredAt.Add(time.Microsecond), "/tasks/newer")
+			insertFeedCard(t, pool, fixtureMaterialID(122), before.Items[len(before.Items)-1].OccurredAt.Add(-time.Microsecond), "/tasks/late")
+			var tail []domain.FeedItem
+			cursor := first.Next
+			for pages := 0; cursor != nil && pages <= len(before.Items)+1; pages++ {
+				page, pageErr := store.ListPage(ctx, limit, cursor)
+				if pageErr != nil {
+					t.Fatal(pageErr)
+				}
+				tail = append(tail, page.Items...)
+				cursor = page.Next
+			}
+			want := before.Items[limit:]
+			if cursor != nil || len(tail) != len(want)+1 || !reflect.DeepEqual(tail[:len(want)], want) ||
+				tail[len(want)].Href != "/tasks/late" {
+				t.Fatal("saved cursor skipped or duplicated cards after activation", cardPaths(domain.FeedPage{Items: tail}))
+			}
+			refreshed, err := store.ListPage(ctx, limit, nil)
+			if err != nil || len(refreshed.Items) != limit || refreshed.Items[0].Href != "/tasks/newer" {
+				t.Fatal("newer activity did not appear on refresh", refreshed, err)
+			}
+		})
+	}
+}
+
+//nolint:paralleltest // Подпроверки используют отдельные схемы PostgreSQL.
 func TestFeedActivationRejectsUnreadySources(t *testing.T) {
 	const lag, epoch, moved = "lag", "epoch", "moved"
 	for _, mode := range []string{"task_title", "task_identity", "material_newer", "quarantine", lag, epoch, moved} {
