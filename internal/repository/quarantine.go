@@ -37,7 +37,10 @@ func rejectionStatement(rejection domain.EventRejection) activityStatement {
 		VALUES(p.Topic, p.Partition, p.Offset, rejection.Source, string(rejection.Reason), rejection.PayloadSize, kind, hash).
 		ON_CONFLICT(q.Topic, q.Partition, q.RecordOffset).DO_NOTHING()
 
-	return activityStatement{name: "save rejection", stmt: stmt}
+	return activityStatement{
+		name: "save rejection",
+		stmt: stmt,
+	}
 }
 
 func (r *Postgres) OldestRejectionAge(ctx context.Context) (float64, error) {
@@ -79,7 +82,9 @@ func (r *Postgres) ReplayRejection(
 			return ErrAlreadyReplayed
 		}
 		copy(identity.Hash[:], hash)
-		if applyErr := apply(ctx, source, identity, activityWriter{db: tx}); applyErr != nil {
+		if applyErr := apply(ctx, source, identity, activityWriter{
+			db: tx,
+		}); applyErr != nil {
 			return applyErr
 		}
 		update := q.UPDATE(q.ReplayedAt, q.ReplayedBy).

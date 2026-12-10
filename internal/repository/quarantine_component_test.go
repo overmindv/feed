@@ -21,7 +21,11 @@ func TestQuarantineRetryAndDuplicate(t *testing.T) {
 	pool := feedTestPool(t)
 	store := repository.New(pool, false)
 	handle := consumer.NewHandler(store, slog.New(slog.DiscardHandler), catalogTopic, taskTopic, "", activityTestGroup)
-	p := domain.EventPosition{Topic: taskTopic, Partition: 1, Offset: 123}
+	p := domain.EventPosition{
+		Topic:     taskTopic,
+		Partition: 1,
+		Offset:    123,
+	}
 	value := []byte(`{"event_type":"task.published","occurred_at":"bad time"}`)
 	execQuarantineFixture(t, pool, "ALTER TABLE feed_event_quarantine ADD CONSTRAINT fixture_block_offset CHECK (record_offset < 100) NOT VALID")
 	if err := handle(ctx, p, "bad key", value); err == nil {
@@ -51,7 +55,11 @@ func TestQuarantineReplayIsValidatedAndAtomic(t *testing.T) {
 	ctx := t.Context()
 	pool := feedTestPool(t)
 	store := repository.New(pool, false)
-	p := domain.EventPosition{Topic: taskTopic, Partition: 1, Offset: 42}
+	p := domain.EventPosition{
+		Topic:     taskTopic,
+		Partition: 1,
+		Offset:    42,
+	}
 	handle := consumer.NewHandler(store, slog.New(slog.DiscardHandler), catalogTopic, taskTopic, "", activityTestGroup)
 	invalid := strings.Replace(correctedTask, "2026-09-12T10:00:00Z", "bad timestamp", 1)
 	if err := handle(ctx, p, "", []byte(invalid)); err != nil {
@@ -71,7 +79,9 @@ func TestQuarantineReplayIsValidatedAndAtomic(t *testing.T) {
 		{strings.Replace(correctedTask, "22110000-0000-0000-0000-000000000001", "22110000-0000-0000-0000-000000000099", 1), consumer.ErrIdentityMismatch},
 		{strings.Repeat("x", 1<<20+1), domain.RejectTooLarge},
 	} {
-		if err := consumer.Replay(ctx, store, p, []byte(tc.data), consumer.ReplayOptions{AllowUnverified: true}); !errors.Is(err, tc.err) {
+		if err := consumer.Replay(ctx, store, p, []byte(tc.data), consumer.ReplayOptions{
+			AllowUnverified: true,
+		}); !errors.Is(err, tc.err) {
 			t.Error("wrong replay error", err, tc.err)
 		}
 	}
@@ -125,14 +135,19 @@ func TestQuarantineUnverifiedReplayRequiresConfirmation(t *testing.T) {
 	ctx := t.Context()
 	store := repository.New(feedTestPool(t), false)
 	handle := consumer.NewHandler(store, slog.New(slog.DiscardHandler), catalogTopic, taskTopic, "", activityTestGroup)
-	p := domain.EventPosition{Topic: taskTopic, Offset: 51}
+	p := domain.EventPosition{
+		Topic:  taskTopic,
+		Offset: 51,
+	}
 	if err := handle(ctx, p, "", []byte("{")); err != nil {
 		t.Fatal(err)
 	}
 	if err := consumer.Replay(ctx, store, p, []byte(correctedTask), consumer.ReplayOptions{}); !errors.Is(err, consumer.ErrIdentityUnverified) {
 		t.Fatal(err)
 	}
-	if err := consumer.Replay(ctx, store, p, []byte(correctedTask), consumer.ReplayOptions{AllowUnverified: true}); err != nil {
+	if err := consumer.Replay(ctx, store, p, []byte(correctedTask), consumer.ReplayOptions{
+		AllowUnverified: true,
+	}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -55,7 +55,9 @@ func (r *feedCancelRows) Scan(dest ...any) error {
 	return nil
 }
 
-type feedReadTrace struct{ queries atomic.Int64 }
+type feedReadTrace struct {
+	queries atomic.Int64
+}
 
 func (t *feedReadTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
 	t.queries.Add(1)
@@ -81,7 +83,11 @@ func TestFeedReadPostgresCancellationReleasesPool(t *testing.T) {
 	var once sync.Once
 	buildWatcher := config.ConnConfig.BuildContextWatcherHandler
 	config.ConnConfig.BuildContextWatcherHandler = func(connection *pgconn.PgConn) ctxwatch.Handler {
-		return feedCancelWatch{Handler: buildWatcher(connection), ready: ready, once: &once}
+		return feedCancelWatch{
+			Handler: buildWatcher(connection),
+			ready:   ready,
+			once:    &once,
+		}
 	}
 	trace := &feedReadTrace{}
 	config.ConnConfig.Tracer = trace
@@ -98,7 +104,11 @@ func TestFeedReadPostgresCancellationReleasesPool(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Строки больше буфера pgx: после первой Scan остается незавершенное чтение.
-	stream := &feedCancelRows{Rows: rows, cancel: cancel, ready: ready}
+	stream := &feedCancelRows{
+		Rows:   rows,
+		cancel: cancel,
+		ready:  ready,
+	}
 	items, err := readFeedItems(stream)
 	if !errors.Is(err, context.Canceled) || items != nil || stream.scanned < 1 || stream.scanned >= domain.MaxPageSize {
 		t.Fatal("mid-stream cancellation returned a successful partial result", stream.scanned, len(items), err)

@@ -26,7 +26,7 @@ var (
 	ErrTaskJournalGap = errors.New("invalid or incomplete Tasks journal page")
 )
 
-// TaskChange contains only the public fields of a Tasks journal entry.
+// TaskChange содержит публичные поля записи журнала Tasks.
 type TaskChange struct {
 	Revision      int64     `json:"revision"`
 	EventID       string    `json:"event_id"`
@@ -76,7 +76,9 @@ func NewTaskJournal(address, token string, allowHTTP bool) (*TaskJournal, error)
 		return nil, err
 	}
 
-	return &TaskJournal{journalHTTP: transport}, nil
+	return &TaskJournal{
+		journalHTTP: transport,
+	}, nil
 }
 
 func (j *TaskJournal) ReadTaskPage(ctx context.Context, watermark *int64, after int64) (TaskPage, error) {
@@ -95,8 +97,14 @@ func (j *TaskJournal) ReadTaskPage(ctx context.Context, watermark *int64, after 
 		return TaskPage{}, ErrTaskJournalGap
 	}
 
-	return TaskPage{TaskCheckpoint: TaskCheckpoint{Watermark: *wire.Watermark, Through: *wire.Through},
-		More: *wire.More, Changes: wire.Changes}, nil
+	return TaskPage{
+		TaskCheckpoint: TaskCheckpoint{
+			Watermark: *wire.Watermark,
+			Through:   *wire.Through,
+		},
+		More:    *wire.More,
+		Changes: wire.Changes,
+	}, nil
 }
 
 func validID(value string) bool {
@@ -130,7 +138,7 @@ func validTaskPage(page TaskPage, watermark *int64, after int64) bool {
 	return true
 }
 
-// StageTasks resumes a shadow import without writing to the active feed or Kafka offsets.
+// StageTasks продолжает теневой импорт, сохраняя активную ленту и смещения Kafka.
 func StageTasks(ctx context.Context, source TaskSource, stager TaskStager, id string, maxPages int) (TaskCheckpoint, error) {
 	if !ValidRunID(id) || maxPages < 1 || maxPages > MaxJournalPages {
 		return TaskCheckpoint{}, errors.New("invalid Tasks rebuild identifier or page budget")

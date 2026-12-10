@@ -27,5 +27,8 @@ func materialChangeStatement(change domain.MaterialChange) activityStatement {
 		m.AggregateVersion.EQ(e.AggregateVersion).AND(m.RevisionID.IS_NOT_NULL()).AND(e.RevisionID.IS_NULL()),
 	)))
 
-	return activityStatement{name: "apply material change", stmt: pg.WITH(received)(insert)}
+	return activityStatement{
+		name: "apply material change",
+		stmt: pg.WITH(received)(insert),
+	}
 }

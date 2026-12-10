@@ -24,11 +24,19 @@ type sqlExecutor interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
 
-type activityWriter struct{ db sqlExecutor }
+type activityWriter struct {
+	db sqlExecutor
+}
 
 // New создаёт Postgres-хранилище ленты на переданном пуле соединений.
 func New(pool *pgxpool.Pool, materialActivity bool) *Postgres {
-	return &Postgres{pool: pool, materialActivity: materialActivity, activityWriter: activityWriter{db: pool}}
+	return &Postgres{
+		pool:             pool,
+		materialActivity: materialActivity,
+		activityWriter: activityWriter{
+			db: pool,
+		},
+	}
 }
 
 // Ping проверяет доступность хранилища.
@@ -66,7 +74,10 @@ func taskPublicationStatement(publication domain.TaskPublication) activityStatem
 			pg.Text(item.Href), jsonbParam(item.RawPayload)).WHERE(eventAccepted(id, received))).
 		ON_CONFLICT(f.Source, f.EventKey, f.Kind).DO_NOTHING()
 
-	return activityStatement{name: "apply task publication", stmt: pg.WITH(received)(insert)}
+	return activityStatement{
+		name: "apply task publication",
+		stmt: pg.WITH(received)(insert),
+	}
 }
 
 // nullableUUID сохраняет отсутствие необязательного UUID.

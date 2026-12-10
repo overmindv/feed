@@ -47,7 +47,10 @@ func TestFeedReadErrorsDiscardPartialItems(t *testing.T) {
 		for _, ids := range [][]string{nil, {"first"}} {
 			t.Run(fmt.Sprint(failure, len(ids)), func(t *testing.T) {
 				t.Parallel()
-				rows := &feedReadRows{ids: ids, failure: fmt.Errorf("stream: %w", failure)}
+				rows := &feedReadRows{
+					ids:     ids,
+					failure: fmt.Errorf("stream: %w", failure),
+				}
 				items, err := readFeedItems(rows)
 				if !errors.Is(err, failure) || items != nil || !rows.closed {
 					t.Fatal("read must preserve the error, discard partial items and close rows", len(items), err, rows.closed)
@@ -60,7 +63,10 @@ func TestFeedReadErrorsDiscardPartialItems(t *testing.T) {
 func TestFeedReadScanErrorClosesRows(t *testing.T) {
 	t.Parallel()
 	failure := errors.New("fixture scan failed")
-	rows := &feedReadRows{ids: []string{"first"}, scanErr: failure}
+	rows := &feedReadRows{
+		ids:     []string{"first"},
+		scanErr: failure,
+	}
 	items, err := readFeedItems(rows)
 	if !errors.Is(err, failure) || items != nil || !rows.closed {
 		t.Fatal("scan failure must close rows without items", err)
@@ -69,18 +75,31 @@ func TestFeedReadScanErrorClosesRows(t *testing.T) {
 
 func TestFeedReadSuccessPreservesEmptyAndOrder(t *testing.T) {
 	t.Parallel()
-	for _, ids := range [][]string{nil, {"second", "first"}} {
-		rows := &feedReadRows{ids: ids}
-		items, err := readFeedItems(rows)
-		if err != nil || items == nil || !rows.closed {
-			t.Fatal("successful empty reading must remain non-nil", items, err)
-		}
-		got := make([]string, 0, len(items))
-		for _, item := range items {
-			got = append(got, item.ID)
-		}
-		if len(got) != len(ids) || len(ids) != 0 && !reflect.DeepEqual(got, ids) {
-			t.Fatal("feed order changed", got, ids)
-		}
+	tests := []struct {
+		name string
+		ids  []string
+	}{
+		{name: "empty result"},
+		{name: "keeps row order", ids: []string{"second", "first"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rows := &feedReadRows{
+				ids: tt.ids,
+			}
+			items, err := readFeedItems(rows)
+			if err != nil || items == nil || !rows.closed {
+				t.Fatal("successful read must return non-nil items and close rows", items, err)
+			}
+			got := make([]string, 0, len(items))
+			for _, item := range items {
+				got = append(got, item.ID)
+			}
+			if len(got) != len(tt.ids) || len(tt.ids) != 0 && !reflect.DeepEqual(got, tt.ids) {
+				t.Fatal("feed order changed", got, tt.ids)
+			}
+		})
 	}
 }

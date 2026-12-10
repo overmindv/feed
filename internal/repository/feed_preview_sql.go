@@ -112,17 +112,29 @@ func buildPreviewMaterial(run pg.StringExpression) pg.InsertStatement {
 }
 
 type previewCards struct {
-	table                    pg.CommonTableExpression
-	source, key, kind, id    pg.ColumnString
-	title, text, href, actor pg.ColumnString
-	date                     pg.ColumnTimestampz
+	table  pg.CommonTableExpression
+	source pg.ColumnString
+	key    pg.ColumnString
+	kind   pg.ColumnString
+	id     pg.ColumnString
+	title  pg.ColumnString
+	text   pg.ColumnString
+	href   pg.ColumnString
+	actor  pg.ColumnString
+	date   pg.ColumnTimestampz
 }
 
 func previewCardSet(name string, catalog, material pg.SelectStatement) previewCards {
 	c := previewCards{
-		source: pg.StringColumn("source"), key: pg.StringColumn("event_key"), kind: pg.StringColumn("kind"),
-		id: pg.StringColumn("id"), title: pg.StringColumn("title"), text: pg.StringColumn("text"),
-		href: pg.StringColumn("href"), actor: pg.StringColumn("actor_user_id"), date: pg.TimestampzColumn("occurred_at"),
+		source: pg.StringColumn("source"),
+		key:    pg.StringColumn("event_key"),
+		kind:   pg.StringColumn("kind"),
+		id:     pg.StringColumn("id"),
+		title:  pg.StringColumn("title"),
+		text:   pg.StringColumn("text"),
+		href:   pg.StringColumn("href"),
+		actor:  pg.StringColumn("actor_user_id"),
+		date:   pg.TimestampzColumn("occurred_at"),
 	}
 	c.table = pg.CTE(name, c.source, c.key, c.kind, c.id, c.date, c.title, c.text, c.href, c.actor).
 		AS(pg.UNION_ALL(catalog, material))

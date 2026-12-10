@@ -60,5 +60,8 @@ func (e event) identity(kind string) domain.RejectionIdentity {
 }
 
 func hashIdentity(kind, uuid string) domain.RejectionIdentity {
-	return domain.RejectionIdentity{Kind: kind, Hash: sha256.Sum256([]byte(uuid))}
+	return domain.RejectionIdentity{
+		Kind: kind,
+		Hash: sha256.Sum256([]byte(uuid)),
+	}
 }

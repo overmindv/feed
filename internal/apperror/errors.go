@@ -22,5 +22,9 @@ func (e *Error) Error() string {
 
 // New создаёт публичную ошибку.
 func New(code, message string, status int) *Error {
-	return &Error{Code: code, Message: message, Status: status}
+	return &Error{
+		Code:    code,
+		Message: message,
+		Status:  status,
+	}
 }

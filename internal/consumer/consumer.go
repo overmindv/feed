@@ -42,7 +42,11 @@ func handleActivity(
 	position domain.EventPosition, source, key string, value []byte, group string,
 ) error {
 	message, err := decodeForSource(source, key, value)
-	delivery := domain.KafkaActivity{Group: group, Position: position, Fingerprint: activityFingerprint(key, value)}
+	delivery := domain.KafkaActivity{
+		Group:       group,
+		Position:    position,
+		Fingerprint: activityFingerprint(key, value),
+	}
 	if err == nil {
 		delivery.Catalog, delivery.Task, delivery.Material = message.catalog, message.task, message.material
 		_, err = store.RecordKafkaActivity(ctx, delivery)
@@ -54,8 +58,11 @@ func handleActivity(
 		return err
 	}
 	delivery.Rejection = &domain.EventRejection{
-		Position: position, Source: source, Reason: reason, PayloadSize: len(value),
-		Identity: rejectionIdentity(source, key, value),
+		Position:    position,
+		Source:      source,
+		Reason:      reason,
+		PayloadSize: len(value),
+		Identity:    rejectionIdentity(source, key, value),
 	}
 	fresh, err := store.RecordKafkaActivity(ctx, delivery)
 	if err != nil {

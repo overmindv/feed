@@ -93,18 +93,27 @@ func decodeEvent(key string, value []byte) (event, error) {
 			err = domain.RejectInvalidCatalog
 		}
 
-		return event{source: sourceCatalog, catalog: change}, err
+		return event{
+			source:  sourceCatalog,
+			catalog: change,
+		}, err
 	case strings.HasPrefix(meta.EventType, "task."):
 		publication, err := decodeTaskPublication(key, value)
 		if err != nil && err != domain.RejectUnknownType {
 			err = domain.RejectInvalidTask
 		}
 
-		return event{source: sourceTask, task: publication}, err
+		return event{
+			source: sourceTask,
+			task:   publication,
+		}, err
 	case strings.HasPrefix(meta.EventType, sourceMaterial+"."):
 		change, err := decodeMaterial(meta.EventType, key, value)
 
-		return event{source: sourceMaterial, material: change}, err
+		return event{
+			source:   sourceMaterial,
+			material: change,
+		}, err
 	default:
 		return event{}, domain.RejectUnknownType
 	}

@@ -36,28 +36,52 @@ func (f *materialBrokerFixture) Request(_ context.Context, req kmsg.Request) (km
 	}
 	topic := materialPositionTopic
 
-	return &kmsg.MetadataResponse{Topics: []kmsg.MetadataResponseTopic{{
-		Topic: &topic, TopicID: [16]byte{id},
-		Partitions: []kmsg.MetadataResponseTopicPartition{{Partition: 1, LeaderEpoch: 3}, {Partition: 0, LeaderEpoch: 2}},
-	}}}, nil
+	return &kmsg.MetadataResponse{
+		Topics: []kmsg.MetadataResponseTopic{{
+			Topic:   &topic,
+			TopicID: [16]byte{id},
+			Partitions: []kmsg.MetadataResponseTopicPartition{{
+				Partition:   1,
+				LeaderEpoch: 3,
+			}, {
+				Partition:   0,
+				LeaderEpoch: 2,
+			}},
+		}},
+	}, nil
 }
 
 func (f *materialBrokerFixture) RequestSharded(_ context.Context, req kmsg.Request) []kgo.ResponseShard {
 	query, ok := req.(*kmsg.ListOffsetsRequest)
 	if !ok || query.IsolationLevel != 1 || len(query.Topics) != 1 || len(query.Topics[0].Partitions) != 2 ||
 		query.Topics[0].Partitions[0].Timestamp != -1 {
-		return []kgo.ResponseShard{{Err: errors.New("unexpected ListOffsets request")}}
+		return []kgo.ResponseShard{{
+			Err: errors.New("unexpected ListOffsets request"),
+		}}
 	}
 	partitions := []kmsg.ListOffsetsResponseTopicPartition{
-		{Partition: 1, Offset: 9, LeaderEpoch: 3}, {Partition: 0, Offset: 0, LeaderEpoch: 2},
+		{
+			Partition:   1,
+			Offset:      9,
+			LeaderEpoch: 3,
+		}, {
+			Partition:   0,
+			Offset:      0,
+			LeaderEpoch: 2,
+		},
 	}
 	if f.missing {
 		partitions = partitions[:1]
 	}
 
-	return []kgo.ResponseShard{{Resp: &kmsg.ListOffsetsResponse{
-		Topics: []kmsg.ListOffsetsResponseTopic{{Topic: materialPositionTopic, Partitions: partitions}},
-	}}}
+	return []kgo.ResponseShard{{
+		Resp: &kmsg.ListOffsetsResponse{
+			Topics: []kmsg.ListOffsetsResponseTopic{{
+				Topic:      materialPositionTopic,
+				Partitions: partitions,
+			}},
+		},
+	}}
 }
 
 func TestMaterialPositionRejectsMissingOrRecreatedPartitions(t *testing.T) {
@@ -67,14 +91,21 @@ func TestMaterialPositionRejectsMissingOrRecreatedPartitions(t *testing.T) {
 		name string
 		mock materialBrokerFixture
 	}{
-		{"missing", materialBrokerFixture{missing: true}},
-		{"recreated", materialBrokerFixture{recreated: true}},
+		{"missing", materialBrokerFixture{
+			missing: true,
+		}},
+		{"recreated", materialBrokerFixture{
+			recreated: true,
+		}},
 		{"complete", materialBrokerFixture{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			p := KafkaMaterialPositioner{client: &tc.mock, topic: materialPositionTopic}
+			p := KafkaMaterialPositioner{
+				client: &tc.mock,
+				topic:  materialPositionTopic,
+			}
 			position, err := p.CaptureMaterialPosition(t.Context())
 			if tc.mock.missing || tc.mock.recreated {
 				if !errors.Is(err, ErrMaterialPosition) {
@@ -109,12 +140,20 @@ func TestMaterialPositionWithKafka(t *testing.T) {
 	defer client.Close()
 	topic := fmt.Sprintf("feed-position-test-%d", time.Now().UnixNano())
 	req := kmsg.NewPtrCreateTopicsRequest()
-	req.Topics = []kmsg.CreateTopicsRequestTopic{{Topic: topic, NumPartitions: 3, ReplicationFactor: 1}}
+	req.Topics = []kmsg.CreateTopicsRequestTopic{{
+		Topic:             topic,
+		NumPartitions:     3,
+		ReplicationFactor: 1,
+	}}
 	reply, err := req.RequestWith(ctx, client)
 	if err != nil || len(reply.Topics) != 1 || reply.Topics[0].ErrorCode != 0 {
 		t.Fatal("cannot create fixture topic", err)
 	}
-	if err = client.ProduceSync(ctx, &kgo.Record{Topic: topic, Partition: 2, Value: []byte("fixture")}).FirstErr(); err != nil {
+	if err = client.ProduceSync(ctx, &kgo.Record{
+		Topic:     topic,
+		Partition: 2,
+		Value:     []byte("fixture"),
+	}).FirstErr(); err != nil {
 		t.Fatal(err)
 	}
 	positioner, err := NewKafkaMaterialPositioner(client, topic)
@@ -137,7 +176,11 @@ func checkKafkaReplay(t *testing.T, ctx context.Context, client *kgo.Client, bro
 	t.Helper()
 	publish := func(partition int32, value string) {
 		t.Helper()
-		if err := client.ProduceSync(ctx, &kgo.Record{Topic: position.Topic, Partition: partition, Value: []byte(value)}).FirstErr(); err != nil {
+		if err := client.ProduceSync(ctx, &kgo.Record{
+			Topic:     position.Topic,
+			Partition: partition,
+			Value:     []byte(value),
+		}).FirstErr(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -145,7 +188,10 @@ func checkKafkaReplay(t *testing.T, ctx context.Context, client *kgo.Client, bro
 	publish(2, "2")
 	source := NewKafkaMaterialReplay(positioner, []kgo.Opt{kgo.SeedBrokers(broker)}, fixtureReplayDecoder)
 	defer source.Close()
-	state := MaterialReplayState{Watermark: 1, Position: position}
+	state := MaterialReplayState{
+		Watermark: 1,
+		Position:  position,
+	}
 	target, err := source.ValidateRange(ctx, state)
 	if err != nil {
 		t.Fatal(err)

@@ -21,9 +21,12 @@ const (
 
 func taskChange(revision int64, eventType string) TaskChange {
 	change := TaskChange{
-		Revision: revision, EventID: fmt.Sprintf("de120000-0000-0000-0000-%012d", revision),
-		EventType: eventType, TaskID: taskFixtureID, TaskVersionID: versionID,
-		OccurredAt: time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC),
+		Revision:      revision,
+		EventID:       fmt.Sprintf("de120000-0000-0000-0000-%012d", revision),
+		EventType:     eventType,
+		TaskID:        taskFixtureID,
+		TaskVersionID: versionID,
+		OccurredAt:    time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC),
 	}
 	if eventType == TaskPublished {
 		change.Title = "Fixture task"
@@ -100,16 +103,38 @@ func TestStageTasksRejectsIncompletePagesBeforeWriting(t *testing.T) {
 		name string
 		page TaskPage
 	}{
-		{"changed watermark", TaskPage{TaskCheckpoint: TaskCheckpoint{2, 2}, Changes: []TaskChange{taskChange(2, TaskPublished)}}},
-		{"missing middle revision", TaskPage{TaskCheckpoint: TaskCheckpoint{3, 3}, Changes: []TaskChange{taskChange(3, TaskPublished)}}},
-		{"out of order", TaskPage{TaskCheckpoint: TaskCheckpoint{3, 3}, Changes: []TaskChange{taskChange(3, TaskPublished), taskChange(2, TaskPublished)}}},
-		{"no progress", TaskPage{TaskCheckpoint: TaskCheckpoint{3, 1}, More: true}},
-		{"unknown event", TaskPage{TaskCheckpoint: TaskCheckpoint{3, 2}, More: true, Changes: []TaskChange{taskChange(2, "task.updated")}}},
+		{"changed watermark", TaskPage{
+			TaskCheckpoint: TaskCheckpoint{2, 2},
+			Changes:        []TaskChange{taskChange(2, TaskPublished)},
+		}},
+		{"missing middle revision", TaskPage{
+			TaskCheckpoint: TaskCheckpoint{3, 3},
+			Changes:        []TaskChange{taskChange(3, TaskPublished)},
+		}},
+		{"out of order", TaskPage{
+			TaskCheckpoint: TaskCheckpoint{3, 3},
+			Changes:        []TaskChange{taskChange(3, TaskPublished), taskChange(2, TaskPublished)},
+		}},
+		{"no progress", TaskPage{
+			TaskCheckpoint: TaskCheckpoint{3, 1},
+			More:           true,
+		}},
+		{"unknown event", TaskPage{
+			TaskCheckpoint: TaskCheckpoint{3, 2},
+			More:           true,
+			Changes:        []TaskChange{taskChange(2, "task.updated")},
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			store := &taskStageFixture{checkpoint: TaskCheckpoint{Watermark: 3, Through: 1}, found: true}
+			store := &taskStageFixture{
+				checkpoint: TaskCheckpoint{
+					Watermark: 3,
+					Through:   1,
+				},
+				found: true,
+			}
 			_, err := StageTasks(t.Context(), taskSourceFunc(func(context.Context, *int64, int64) (TaskPage, error) {
 				return tc.page, nil
 			}), store, fixtureRun, 1)
@@ -161,7 +186,10 @@ func TestStageTasksKeepsCheckpointOnUnconfirmedIdentity(t *testing.T) {
 			defer source.CloseIdleConnections()
 			store := &taskStageFixture{}
 			checkpoint, err := StageTasks(t.Context(), source, store, fixtureRun, 2)
-			if !errors.Is(err, ErrTaskJournalGap) || checkpoint != (TaskCheckpoint{Watermark: 2, Through: 1}) ||
+			if !errors.Is(err, ErrTaskJournalGap) || checkpoint != (TaskCheckpoint{
+				Watermark: 2,
+				Through:   1,
+			}) ||
 				store.checkpoint != checkpoint || len(store.saved) != 1 || store.saved[0] != first {
 				t.Fatal("unconfirmed history changed the last accepted page", checkpoint, store.saved, err)
 			}

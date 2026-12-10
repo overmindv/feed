@@ -93,7 +93,9 @@ func runCleanupRebuild(args []string, output io.Writer) error {
 		DeletedRows int64  `json:"deleted_rows"`
 		Batches     int    `json:"batches"`
 		Complete    bool   `json:"complete"`
-	}{RunID: *id}
+	}{
+		RunID: *id,
+	}
 	for range *batches {
 		batch, cleanupErr := store.CleanupRebuildBatch(ctx, *id, *batchSize)
 		if cleanupErr != nil {

@@ -116,20 +116,33 @@ type activityPartitionKey struct {
 func compareActivityPositions(snapshots []ActivityOffsetSnapshot, heads []ActivityHead, count int) (ActivityPositionReport, error) {
 	durable := make(map[activityPartitionKey]ActivityHead, len(heads))
 	for _, h := range heads {
-		key := activityPartitionKey{topic: h.Topic, partition: h.Partition}
+		key := activityPartitionKey{
+			topic:     h.Topic,
+			partition: h.Partition,
+		}
 		if _, exists := durable[key]; exists || h.Partition < 0 || h.First < 0 || h.Highest < h.First {
 			return ActivityPositionReport{}, ErrActivityPosition
 		}
 		durable[key] = h
 	}
-	report := ActivityPositionReport{Aligned: true, Partitions: make([]ActivityPartitionReport, 0, count)}
+	report := ActivityPositionReport{
+		Aligned:    true,
+		Partitions: make([]ActivityPartitionReport, 0, count),
+	}
 	for _, snapshot := range snapshots {
 		for _, p := range snapshot.Partitions {
-			key := activityPartitionKey{topic: snapshot.Topic, partition: p.Partition}
+			key := activityPartitionKey{
+				topic:     snapshot.Topic,
+				partition: p.Partition,
+			}
 			h, exists := durable[key]
 			row := ActivityPartitionReport{
-				Topic: snapshot.Topic, TopicID: snapshot.TopicID, ActivityPartition: p,
-				DBFirst: -1, DBHighest: -1, Status: activityStatus(p, h, exists),
+				Topic:             snapshot.Topic,
+				TopicID:           snapshot.TopicID,
+				ActivityPartition: p,
+				DBFirst:           -1,
+				DBHighest:         -1,
+				Status:            activityStatus(p, h, exists),
 			}
 			if exists {
 				row.DBFirst, row.DBHighest = h.First, h.Highest

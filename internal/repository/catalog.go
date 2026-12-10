@@ -66,5 +66,8 @@ func catalogChangeStatement(change domain.CatalogChange) activityStatement {
 		f.VisibilityKeys.SET(e.VisibilityKeys),
 	))
 
-	return activityStatement{name: "apply catalog visibility", stmt: pg.WITH(received, accepted)(insert)}
+	return activityStatement{
+		name: "apply catalog visibility",
+		stmt: pg.WITH(received, accepted)(insert),
+	}
 }

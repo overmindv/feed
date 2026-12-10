@@ -89,12 +89,21 @@ func TestMaterialFeedLifecycle(t *testing.T) {
 
 	deliver := func(offset int64, body []byte) {
 		t.Helper()
-		pos := domain.EventPosition{Topic: materialTopic, Offset: offset}
+		pos := domain.EventPosition{
+			Topic:  materialTopic,
+			Offset: offset,
+		}
 		if err := handle(t.Context(), pos, bookID, body); err != nil {
 			t.Fatal(err)
 		}
 	}
-	read := func() []struct{ ID, Href, Kind, Title, ActorUserID string } {
+	read := func() []struct {
+		ID          string
+		Href        string
+		Kind        string
+		Title       string
+		ActorUserID string
+	} {
 		t.Helper()
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "/v1/feed?limit=1", nil)
@@ -104,7 +113,13 @@ func TestMaterialFeedLifecycle(t *testing.T) {
 			t.Fatal("unexpected feed response", w.Code)
 		}
 		var result struct {
-			Items []struct{ ID, Href, Kind, Title, ActorUserID string } `json:"items"`
+			Items []struct {
+				ID          string
+				Href        string
+				Kind        string
+				Title       string
+				ActorUserID string
+			} `json:"items"`
 		}
 		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
 			t.Fatal(err)
@@ -147,7 +162,9 @@ func TestMaterialFeedLifecycle(t *testing.T) {
 	deliver(8, badArchive)
 	const taskID = "e1100000-0000-4000-8000-000000000003"
 	task := []byte(`{"event_type":"task.published","task_id":"e1100000-0000-4000-8000-000000000003","occurred_at":"2026-11-20T11:00:00Z"}`)
-	if handleErr := handle(t.Context(), domain.EventPosition{Topic: taskTopic}, taskID, task); handleErr != nil {
+	if handleErr := handle(t.Context(), domain.EventPosition{
+		Topic: taskTopic,
+	}, taskID, task); handleErr != nil {
 		t.Fatal(handleErr)
 	}
 	if visible := read(); len(visible) != 1 || visible[0].Href != "/tasks/"+taskID {
@@ -162,7 +179,10 @@ func TestMaterialModerationReplay(t *testing.T) {
 	handle := consumer.NewHandler(store, slog.New(slog.DiscardHandler), catalogTopic, taskTopic, materialTopic, activityTestGroup)
 	check := func(offset int64, body []byte, visible bool) {
 		t.Helper()
-		if err := handle(t.Context(), domain.EventPosition{Topic: materialTopic, Offset: offset}, bookID, body); err != nil {
+		if err := handle(t.Context(), domain.EventPosition{
+			Topic:  materialTopic,
+			Offset: offset,
+		}, bookID, body); err != nil {
 			t.Fatal(err)
 		}
 		items, err := store.ListItems(t.Context(), 10, 0)
@@ -194,14 +214,19 @@ func TestMaterialReplayAndConcurrentArchive(t *testing.T) {
 	handle := consumer.NewHandler(store, slog.New(slog.DiscardHandler), catalogTopic, taskTopic, materialTopic, activityTestGroup)
 	valid := materialWire(t, 6, 10, false)
 	invalid := []byte(strings.Replace(string(valid), revisionID, "invalid-revision", 1))
-	p := domain.EventPosition{Topic: materialTopic, Offset: 1}
+	p := domain.EventPosition{
+		Topic:  materialTopic,
+		Offset: 1,
+	}
 	if err := handle(t.Context(), p, bookID, invalid); err != nil {
 		t.Fatal(err)
 	}
 	if err := consumer.Replay(t.Context(), store, p, valid, consumer.ReplayOptions{}); !errors.Is(err, consumer.ErrMaterialUnconfirmed) {
 		t.Fatal("publication replay must be verified with Content", err)
 	}
-	verified := consumer.ReplayOptions{ConfirmMaterialPublication: true}
+	verified := consumer.ReplayOptions{
+		ConfirmMaterialPublication: true,
+	}
 	wrong := materialWire(t, 9, 10, false)
 	_, execErr := pool.Exec(t.Context(), `
 		ALTER TABLE feed_material_state ADD CONSTRAINT fixture_deny_write CHECK (aggregate_version < 10) NOT VALID`)
@@ -234,7 +259,10 @@ func TestMaterialReplayAndConcurrentArchive(t *testing.T) {
 	done := make(chan error, 2)
 	for i, body := range [][]byte{materialWire(t, 7, 11, true), materialWire(t, 8, 11, false)} {
 		go func() {
-			done <- handle(ctx, domain.EventPosition{Topic: materialTopic, Offset: int64(i + 2)}, bookID, body)
+			done <- handle(ctx, domain.EventPosition{
+				Topic:  materialTopic,
+				Offset: int64(i + 2),
+			}, bookID, body)
 		}()
 	}
 	for range cap(done) {

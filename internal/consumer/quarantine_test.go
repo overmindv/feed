@@ -42,12 +42,21 @@ func TestQuarantineLogsOnlyMetadata(t *testing.T) {
 	store := &activityFixture{}
 	var logs bytes.Buffer
 	handle := NewHandler(store, slog.New(slog.NewJSONHandler(&logs, nil)), "catalog", "tasks", "", testActivityGroup)
-	position := domain.EventPosition{Topic: "tasks", Partition: 2, Offset: 19}
+	position := domain.EventPosition{
+		Topic:     "tasks",
+		Partition: 2,
+		Offset:    19,
+	}
 	const payload = `{"event_type":"task.published","occurred_at":"fixture-sensitive-detail"}`
 	if err := handle(t.Context(), position, "fixture-sensitive-key", []byte(payload)); err != nil {
 		t.Fatal(err)
 	}
-	want := domain.EventRejection{Position: position, Source: "task", Reason: domain.RejectInvalidTask, PayloadSize: len(payload)}
+	want := domain.EventRejection{
+		Position:    position,
+		Source:      "task",
+		Reason:      domain.RejectInvalidTask,
+		PayloadSize: len(payload),
+	}
 	if len(store.rejections) != 1 || store.rejections[0] != want || store.applied != 0 {
 		t.Fatal(store.rejections, store.applied)
 	}
@@ -62,8 +71,9 @@ func TestClassifyActivityRefusals(t *testing.T) {
 	store := &activityFixture{}
 	handle := NewHandler(store, slog.New(slog.NewTextHandler(io.Discard, nil)), "catalog", "tasks", "", testActivityGroup)
 	cases := []struct {
-		topic, data string
-		want        domain.RejectionReason
+		topic string
+		data  string
+		want  domain.RejectionReason
 	}{
 		{"tasks", "{", domain.RejectInvalidJSON},
 		{"tasks", `{"event_type":"private.detail"}`, domain.RejectUnknownType},
@@ -76,7 +86,9 @@ func TestClassifyActivityRefusals(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.want), func(t *testing.T) {
-			if err := handle(t.Context(), domain.EventPosition{Topic: tc.topic}, "", []byte(tc.data)); err != nil {
+			if err := handle(t.Context(), domain.EventPosition{
+				Topic: tc.topic,
+			}, "", []byte(tc.data)); err != nil {
 				t.Fatal(err)
 			}
 			if latest := store.rejections[len(store.rejections)-1]; latest.Reason != tc.want {
@@ -84,7 +96,9 @@ func TestClassifyActivityRefusals(t *testing.T) {
 			}
 		})
 	}
-	if err := handle(t.Context(), domain.EventPosition{Topic: "catalog"}, "", []byte(`{"event_type":"catalog.topic.prerequisite.added","aggregate_type":"topic","aggregate_id":"11111111-1111-1111-1111-111111111111"}`)); err != nil {
+	if err := handle(t.Context(), domain.EventPosition{
+		Topic: "catalog",
+	}, "", []byte(`{"event_type":"catalog.topic.prerequisite.added","aggregate_type":"topic","aggregate_id":"11111111-1111-1111-1111-111111111111"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if len(store.rejections) != len(cases) || store.applied != 0 {
@@ -96,10 +110,15 @@ func TestActivityStorageErrorsPropagate(t *testing.T) {
 	t.Parallel()
 
 	databaseErr := errors.New("database offline")
-	store := &activityFixture{saveErr: databaseErr, applyErr: databaseErr}
+	store := &activityFixture{
+		saveErr:  databaseErr,
+		applyErr: databaseErr,
+	}
 	handle := NewHandler(store, slog.New(slog.NewTextHandler(io.Discard, nil)), "catalog", "tasks", "", testActivityGroup)
 	for _, value := range []string{"{", `{"event_type":"task.published","task_id":"11111111-1111-1111-1111-111111111111","occurred_at":"2026-09-12T10:00:00Z"}`} {
-		if err := handle(t.Context(), domain.EventPosition{Topic: "tasks"}, "", []byte(value)); !errors.Is(err, databaseErr) {
+		if err := handle(t.Context(), domain.EventPosition{
+			Topic: "tasks",
+		}, "", []byte(value)); !errors.Is(err, databaseErr) {
 			t.Fatal(err)
 		}
 	}

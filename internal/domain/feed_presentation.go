@@ -22,7 +22,9 @@ func CatalogPresentation(aggregate string, activated bool) CatalogCardPresentati
 	case "topic":
 		name = "тема"
 	}
-	out := CatalogCardPresentation{HrefPrefix: "/" + aggregate + "s/"}
+	out := CatalogCardPresentation{
+		HrefPrefix: "/" + aggregate + "s/",
+	}
 	if activated {
 		out.Kind = aggregate + ".activated"
 		out.TitlePrefix = "Активирован " + name + ": "

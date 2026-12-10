@@ -29,10 +29,16 @@ const (
 
 func catalogRebuildChange(revision int64, eventType string) rebuild.CatalogChange {
 	return rebuild.CatalogChange{
-		Revision: revision, EventID: fmt.Sprintf("de320000-0000-0000-0000-%012d", revision),
-		EventType: eventType, AggregateType: "course", AggregateID: rebuildCourseID, AggregateVersion: revision,
-		OccurredAt: time.Date(2026, 11, 25, 11, 0, 0, 0, time.UTC).Add(time.Duration(revision) * time.Second),
-		Title:      rebuildCatalogTitle, Ancestors: []string{rebuildUniversity}, ScopeReset: true,
+		Revision:         revision,
+		EventID:          fmt.Sprintf("de320000-0000-0000-0000-%012d", revision),
+		EventType:        eventType,
+		AggregateType:    "course",
+		AggregateID:      rebuildCourseID,
+		AggregateVersion: revision,
+		OccurredAt:       time.Date(2026, 11, 25, 11, 0, 0, 0, time.UTC).Add(time.Duration(revision) * time.Second),
+		Title:            rebuildCatalogTitle,
+		Ancestors:        []string{rebuildUniversity},
+		ScopeReset:       true,
 	}
 }
 
@@ -106,10 +112,19 @@ func TestCatalogRebuildResumesWithoutChangingActiveFeed(t *testing.T) {
 	store := repository.New(pool, false)
 	initial := catalogRebuildChange(2, courseCreated)
 	if err := store.ApplyCatalogChange(ctx, domain.CatalogChange{
-		EventID: initial.EventID, ResourceKey: "course:" + rebuildCourseID, CatalogRevision: 2,
-		AggregateVersion: 2, Ancestors: initial.Ancestors, ScopeReset: initial.ScopeReset,
-		Item: &domain.FeedItem{AggregateID: rebuildCourseID, OccurredAt: initial.OccurredAt, Title: initial.Title,
-			Href: "/courses/" + rebuildCourseID, RawPayload: []byte("{}")},
+		EventID:          initial.EventID,
+		ResourceKey:      "course:" + rebuildCourseID,
+		CatalogRevision:  2,
+		AggregateVersion: 2,
+		Ancestors:        initial.Ancestors,
+		ScopeReset:       initial.ScopeReset,
+		Item: &domain.FeedItem{
+			AggregateID: rebuildCourseID,
+			OccurredAt:  initial.OccurredAt,
+			Title:       initial.Title,
+			Href:        "/courses/" + rebuildCourseID,
+			RawPayload:  []byte("{}"),
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +184,9 @@ func TestCatalogRebuildResumesWithoutChangingActiveFeed(t *testing.T) {
 	).Scan(&hides, &resets); readErr != nil || hides != 1 || resets != 2 {
 		t.Error("lost a visibility barrier or kept private fields", hides, resets, readErr)
 	}
-	if stale := store.SaveCatalogPage(ctx, catalogRebuildID, 0, rebuild.CatalogPage{Checkpoint: failed}); !errors.Is(stale, repository.ErrCatalogRebuildAdvanced) {
+	if stale := store.SaveCatalogPage(ctx, catalogRebuildID, 0, rebuild.CatalogPage{
+		Checkpoint: failed,
+	}); !errors.Is(stale, repository.ErrCatalogRebuildAdvanced) {
 		t.Error("stale writer did not stop", stale)
 	}
 	after, err := store.ListPage(ctx, 20, nil)
@@ -182,8 +199,11 @@ func BenchmarkCatalogRebuildPage(b *testing.B) {
 	store := repository.New(feedTestPool(b), false)
 	const size = 100
 	page := rebuild.CatalogPage{
-		Checkpoint: rebuild.Checkpoint{Watermark: size, Through: size},
-		Changes:    make([]rebuild.CatalogChange, size),
+		Checkpoint: rebuild.Checkpoint{
+			Watermark: size,
+			Through:   size,
+		},
+		Changes: make([]rebuild.CatalogChange, size),
 	}
 	for i := range page.Changes {
 		page.Changes[i] = catalogRebuildChange(int64(i+1), courseCreated)

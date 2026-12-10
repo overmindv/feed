@@ -75,7 +75,9 @@ func (r *Postgres) ExtendMaterialReplayTarget(ctx context.Context, id string, be
 
 	run, replay := pg.Text(id), materialReplay
 
-	return pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	return pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{
+		IsoLevel: pgx.ReadCommitted,
+	}, func(tx pgx.Tx) error {
 		if lockErr := lockMaterialReplay(ctx, tx, run); lockErr != nil {
 			if errors.Is(lockErr, pgx.ErrNoRows) {
 				return ErrMaterialRebuildAdvanced

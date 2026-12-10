@@ -38,13 +38,20 @@ func (f *replaySourceFixture) ValidateRange(_ context.Context, state rebuild.Mat
 func (f *replaySourceFixture) ReadBatch(_ context.Context, state rebuild.MaterialReplayState) (rebuild.MaterialReplayBatch, error) {
 	offset := state.Position.Partitions[0].NextOffset
 	event := rebuild.MaterialReplayEvent{
-		Offset: offset, EventID: fixtureMaterialID(8), MaterialID: fixtureMaterialID(1), Version: 6, OccurredAt: materialFixtureTime(),
+		Offset:     offset,
+		EventID:    fixtureMaterialID(8),
+		MaterialID: fixtureMaterialID(1),
+		Version:    6,
+		OccurredAt: materialFixtureTime(),
 	}
 	if f.invalid {
 		event.EventID = "invalid"
 	}
 
-	return rebuild.MaterialReplayBatch{Position: replayOffset(state.Position, offset+1), Events: []rebuild.MaterialReplayEvent{event}}, nil
+	return rebuild.MaterialReplayBatch{
+		Position: replayOffset(state.Position, offset+1),
+		Events:   []rebuild.MaterialReplayEvent{event},
+	}, nil
 }
 
 func prepareReplayFixture(t testing.TB, store *repository.Postgres, id string, from rebuild.MaterialPosition) {
@@ -56,7 +63,9 @@ func prepareReplayFixture(t testing.TB, store *repository.Postgres, id string, f
 	if _, err = store.LoadMaterialReplay(t.Context(), id); !errors.Is(err, rebuild.ErrMaterialReplaySnapshot) {
 		t.Fatal("accepted an incomplete snapshot", err)
 	}
-	if _, err = store.SaveMaterialPage(t.Context(), id, snapshot, rebuild.MaterialPage{Watermark: 5}); err != nil {
+	if _, err = store.SaveMaterialPage(t.Context(), id, snapshot, rebuild.MaterialPage{
+		Watermark: 5,
+	}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -67,8 +76,12 @@ func TestMaterialCatchUpRollsBackOffsetsAndLeavesLiveFeedIntact(t *testing.T) {
 	pool := feedTestPool(t)
 	store := repository.New(pool, true)
 	if err := store.ApplyMaterialChange(ctx, domain.MaterialChange{
-		MaterialID: fixtureMaterialID(1), RevisionID: fixtureMaterialRevision, EventID: fixtureMaterialID(2),
-		AggregateVersion: 5, OccurredAt: materialFixtureTime(), Title: materialStampTitle,
+		MaterialID:       fixtureMaterialID(1),
+		RevisionID:       fixtureMaterialRevision,
+		EventID:          fixtureMaterialID(2),
+		AggregateVersion: 5,
+		OccurredAt:       materialFixtureTime(),
+		Title:            materialStampTitle,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -81,8 +94,12 @@ func TestMaterialCatchUpRollsBackOffsetsAndLeavesLiveFeedIntact(t *testing.T) {
 		t.Fatal(err)
 	}
 	prepareReplayFixture(t, store, replayRunID, from)
-	source := &replaySourceFixture{end: replayOffset(from, 13)}
-	opts := rebuild.MaterialCatchUpOptions{MaxBatches: 1}
+	source := &replaySourceFixture{
+		end: replayOffset(from, 13),
+	}
+	opts := rebuild.MaterialCatchUpOptions{
+		MaxBatches: 1,
+	}
 	state, err := rebuild.CatchUpMaterials(ctx, replayRunID, opts, source, store)
 	if err != nil || state.CaughtUp() || state.Position.Partitions[0].NextOffset != 12 {
 		t.Fatal("did not persist first batch", state, err)
@@ -101,7 +118,9 @@ func TestMaterialCatchUpRollsBackOffsetsAndLeavesLiveFeedIntact(t *testing.T) {
 	if err != nil || !done.CaughtUp() || done.Position.Partitions[0].NextOffset != 13 {
 		t.Fatal("did not finish at the original cutoff", done, err)
 	}
-	err = store.SaveMaterialReplay(ctx, replayRunID, state, rebuild.MaterialReplayBatch{Position: done.Position})
+	err = store.SaveMaterialReplay(ctx, replayRunID, state, rebuild.MaterialReplayBatch{
+		Position: done.Position,
+	})
 	if !errors.Is(err, repository.ErrMaterialRebuildAdvanced) {
 		t.Error("accepted stale offsets after retry", err)
 	}
@@ -129,8 +148,12 @@ func TestMaterialCatchUpAdvancesOneTargetAndRetainsOldEvents(t *testing.T) {
 	}
 	start := from.Partitions[0].NextOffset
 	prepareReplayFixture(t, store, replayRunID, from)
-	source := &replaySourceFixture{end: replayOffset(from, start+1)}
-	opts := rebuild.MaterialCatchUpOptions{MaxBatches: 1}
+	source := &replaySourceFixture{
+		end: replayOffset(from, start+1),
+	}
+	opts := rebuild.MaterialCatchUpOptions{
+		MaxBatches: 1,
+	}
 	old, err := rebuild.CatchUpMaterials(ctx, replayRunID, opts, source, store)
 	if err != nil || !old.CaughtUp() {
 		t.Fatal("did not finish the first target", old, err)
@@ -168,12 +191,19 @@ func BenchmarkMaterialReplayBatch(b *testing.B) {
 	}
 	const count = 100
 	target := replayOffset(from, from.Partitions[0].NextOffset+count)
-	batch := rebuild.MaterialReplayBatch{Position: target, Events: make([]rebuild.MaterialReplayEvent, count)}
+	batch := rebuild.MaterialReplayBatch{
+		Position: target,
+		Events:   make([]rebuild.MaterialReplayEvent, count),
+	}
 	for i := range batch.Events {
 		batch.Events[i] = rebuild.MaterialReplayEvent{
-			Offset: from.Partitions[0].NextOffset + int64(i), EventID: fixtureMaterialID(i + 1),
-			MaterialID: fixtureMaterialID(i + 1), Version: int64(i + 6), OccurredAt: materialFixtureTime(),
-			Title: materialStampTitle, RevisionID: fixtureMaterialRevision,
+			Offset:     from.Partitions[0].NextOffset + int64(i),
+			EventID:    fixtureMaterialID(i + 1),
+			MaterialID: fixtureMaterialID(i + 1),
+			Version:    int64(i + 6),
+			OccurredAt: materialFixtureTime(),
+			Title:      materialStampTitle,
+			RevisionID: fixtureMaterialRevision,
 		}
 	}
 	b.ReportAllocs()

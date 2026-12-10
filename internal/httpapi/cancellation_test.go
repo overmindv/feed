@@ -28,11 +28,17 @@ type interruptedFeedStore struct {
 }
 
 func (s interruptedFeedStore) ListItems(context.Context, int, int) ([]domain.FeedItem, error) {
-	return []domain.FeedItem{{Title: "partial fixture"}}, s.failure
+	return []domain.FeedItem{{
+		Title: "partial fixture",
+	}}, s.failure
 }
 
 func (s interruptedFeedStore) ListPage(context.Context, int, *domain.FeedCursor) (domain.FeedPage, error) {
-	return domain.FeedPage{Items: []domain.FeedItem{{Title: "partial fixture"}}}, s.failure
+	return domain.FeedPage{
+		Items: []domain.FeedItem{{
+			Title: "partial fixture",
+		}},
+	}, s.failure
 }
 
 type feedResponseProbe struct {
@@ -60,7 +66,9 @@ func TestFeedReadFailureDoesNotPublishPartialResponse(t *testing.T) {
 				t.Parallel()
 				var logs bytes.Buffer
 				logger := slog.New(slog.NewTextHandler(&logs, nil))
-				store := interruptedFeedStore{failure: fmt.Errorf("read interrupted: %w", failure)}
+				store := interruptedFeedStore{
+					failure: fmt.Errorf("read interrupted: %w", failure),
+				}
 				svc := service.New(store)
 				_, cause := svc.ListFeed(t.Context(), 1, 0)
 				if !errors.Is(cause, failure) {
@@ -95,13 +103,17 @@ func TestFeedDisconnectedRequestDoesNotWriteOrLog(t *testing.T) {
 			var logs bytes.Buffer
 			mux := http.NewServeMux()
 			token := strings.Repeat("f", 32)
-			Register(mux, service.New(interruptedFeedStore{failure: context.Canceled}), token,
+			Register(mux, service.New(interruptedFeedStore{
+				failure: context.Canceled,
+			}), token,
 				slog.New(slog.NewTextHandler(&logs, nil)))
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 			request := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 			request.Header.Set(serviceTokenHeader, token)
-			response := &feedResponseProbe{ResponseRecorder: httptest.NewRecorder()}
+			response := &feedResponseProbe{
+				ResponseRecorder: httptest.NewRecorder(),
+			}
 			mux.ServeHTTP(response, request)
 			if response.headers != 0 || response.writes != 0 || response.Body.Len() != 0 || logs.Len() != 0 {
 				t.Fatal("disconnected request produced a response or error log", response.headers, response.writes, logs.String())
@@ -118,7 +130,9 @@ func TestFeedDeadlineStillReceivesError(t *testing.T) {
 			var logs bytes.Buffer
 			mux := http.NewServeMux()
 			token := strings.Repeat("f", 32)
-			Register(mux, service.New(interruptedFeedStore{failure: context.DeadlineExceeded}), token,
+			Register(mux, service.New(interruptedFeedStore{
+				failure: context.DeadlineExceeded,
+			}), token,
 				slog.New(slog.NewTextHandler(&logs, nil)))
 			ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 			defer cancel()

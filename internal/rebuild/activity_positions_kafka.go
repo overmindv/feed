@@ -13,11 +13,16 @@ type KafkaActivityPositionSource struct {
 }
 
 func NewKafkaActivityPositionSource(client *kgo.Client) *KafkaActivityPositionSource {
-	return &KafkaActivityPositionSource{client: client}
+	return &KafkaActivityPositionSource{
+		client: client,
+	}
 }
 
 func (s *KafkaActivityPositionSource) ReadActivityOffsets(ctx context.Context, group, topic string) (ActivityOffsetSnapshot, error) {
-	positioner := KafkaMaterialPositioner{client: s.client, topic: topic}
+	positioner := KafkaMaterialPositioner{
+		client: s.client,
+		topic:  topic,
+	}
 	end, start, err := positioner.inspectLog(ctx, true)
 	if err != nil {
 		return ActivityOffsetSnapshot{}, ErrActivityPosition
@@ -34,7 +39,11 @@ func (s *KafkaActivityPositionSource) ReadActivityOffsets(ctx context.Context, g
 	query.RequireStable = true
 	requestGroup := kmsg.NewOffsetFetchRequestGroup()
 	requestGroup.Group = group
-	requestGroup.Topics = []kmsg.OffsetFetchRequestGroupTopic{{Topic: topic, TopicID: topicID, Partitions: partitions}}
+	requestGroup.Topics = []kmsg.OffsetFetchRequestGroupTopic{{
+		Topic:      topic,
+		TopicID:    topicID,
+		Partitions: partitions,
+	}}
 	query.Groups = []kmsg.OffsetFetchRequestGroup{requestGroup}
 	shards := s.client.RequestSharded(ctx, query)
 	if len(shards) != 1 || shards[0].Err != nil {
@@ -60,7 +69,11 @@ func (s *KafkaActivityPositionSource) ReadActivityOffsets(ctx context.Context, g
 		}
 		commits[p.Partition] = p
 	}
-	snapshot := ActivityOffsetSnapshot{Topic: topic, TopicID: end.TopicID, Partitions: make([]ActivityPartition, 0, len(partitions))}
+	snapshot := ActivityOffsetSnapshot{
+		Topic:      topic,
+		TopicID:    end.TopicID,
+		Partitions: make([]ActivityPartition, 0, len(partitions)),
+	}
 	for _, p := range end.Partitions {
 		commit, found := commits[p.Partition]
 		first, hasStart := start[p.Partition]
@@ -68,8 +81,12 @@ func (s *KafkaActivityPositionSource) ReadActivityOffsets(ctx context.Context, g
 			return ActivityOffsetSnapshot{}, ErrActivityPosition
 		}
 		snapshot.Partitions = append(snapshot.Partitions, ActivityPartition{
-			Partition: p.Partition, First: first, End: p.NextOffset, Epoch: p.LeaderEpoch,
-			Committed: commit.Offset, CommitEpoch: commit.LeaderEpoch,
+			Partition:   p.Partition,
+			First:       first,
+			End:         p.NextOffset,
+			Epoch:       p.LeaderEpoch,
+			Committed:   commit.Offset,
+			CommitEpoch: commit.LeaderEpoch,
 		})
 	}
 

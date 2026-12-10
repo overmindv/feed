@@ -24,8 +24,10 @@ const (
 
 func rebuildChange(revision int64, eventType string) rebuild.TaskChange {
 	change := rebuild.TaskChange{
-		Revision: revision, EventID: fmt.Sprintf("de220000-0000-0000-0000-%012d", revision),
-		TaskID: rebuildTaskID, EventType: eventType,
+		Revision:      revision,
+		EventID:       fmt.Sprintf("de220000-0000-0000-0000-%012d", revision),
+		TaskID:        rebuildTaskID,
+		EventType:     eventType,
 		OccurredAt:    time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC).Add(time.Duration(revision) * time.Second),
 		TaskVersionID: "de210000-0000-0000-0000-000000000002",
 	}
@@ -42,10 +44,16 @@ func TestTaskRebuildResumesAndLeavesActiveFeedIntact(t *testing.T) {
 	pool := feedTestPool(t)
 	store := repository.New(pool, false)
 	initial := rebuildChange(1, rebuild.TaskPublished)
-	if err := store.ApplyTaskPublication(ctx, domain.TaskPublication{EventID: initial.EventID, Item: domain.FeedItem{
-		AggregateID: rebuildTaskID, OccurredAt: initial.OccurredAt, Title: initial.Title,
-		Href: "/tasks/" + rebuildTaskID, RawPayload: []byte("{}"),
-	}}); err != nil {
+	if err := store.ApplyTaskPublication(ctx, domain.TaskPublication{
+		EventID: initial.EventID,
+		Item: domain.FeedItem{
+			AggregateID: rebuildTaskID,
+			OccurredAt:  initial.OccurredAt,
+			Title:       initial.Title,
+			Href:        "/tasks/" + rebuildTaskID,
+			RawPayload:  []byte("{}"),
+		},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	activeBefore, err := store.ListPage(ctx, 20, nil)
@@ -109,7 +117,9 @@ func TestTaskRebuildResumesAndLeavesActiveFeedIntact(t *testing.T) {
 		rebuildRunID).Scan(&kind); kindErr != nil || kind != rebuild.TaskUnpublished {
 		t.Fatal("did not preserve the withdrawal", kind, kindErr)
 	}
-	if staleErr := store.SaveTaskPage(ctx, rebuildRunID, 0, rebuild.TaskPage{TaskCheckpoint: first}); !errors.Is(staleErr, repository.ErrTaskRebuildAdvanced) {
+	if staleErr := store.SaveTaskPage(ctx, rebuildRunID, 0, rebuild.TaskPage{
+		TaskCheckpoint: first,
+	}); !errors.Is(staleErr, repository.ErrTaskRebuildAdvanced) {
 		t.Fatal("stale writer did not stop", staleErr)
 	}
 	activeAfter, err := store.ListPage(ctx, 20, nil)
@@ -123,8 +133,11 @@ func BenchmarkTaskRebuildPage(b *testing.B) {
 	store := repository.New(pool, false)
 	const size = 100
 	page := rebuild.TaskPage{
-		TaskCheckpoint: rebuild.TaskCheckpoint{Watermark: size, Through: size},
-		Changes:        make([]rebuild.TaskChange, size),
+		TaskCheckpoint: rebuild.TaskCheckpoint{
+			Watermark: size,
+			Through:   size,
+		},
+		Changes: make([]rebuild.TaskChange, size),
 	}
 	for i := range page.Changes {
 		page.Changes[i] = rebuildChange(int64(i+1), rebuild.TaskPublished)

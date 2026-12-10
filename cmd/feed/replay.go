@@ -73,6 +73,13 @@ func parseReplayPosition(args []string) (domain.EventPosition, consumer.ReplayOp
 		return domain.EventPosition{}, consumer.ReplayOptions{}, errors.New("usage: feed replay -topic TOPIC -partition PARTITION -offset OFFSET [-allow-unverified] [-confirm-material-publication] < corrected.json")
 	}
 
-	return domain.EventPosition{Topic: *topic, Partition: int32(*partition), Offset: *offset},
-		consumer.ReplayOptions{AllowUnverified: *allowUnverified, ConfirmMaterialPublication: *confirmPublication}, nil
+	return domain.EventPosition{
+			Topic:     *topic,
+			Partition: int32(*partition),
+			Offset:    *offset,
+		},
+		consumer.ReplayOptions{
+			AllowUnverified:            *allowUnverified,
+			ConfirmMaterialPublication: *confirmPublication,
+		}, nil
 }

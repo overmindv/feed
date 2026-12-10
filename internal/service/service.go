@@ -14,7 +14,9 @@ type Service struct {
 
 // New создаёт сервис ленты.
 func New(repo repository.Repository) *Service {
-	return &Service{repo: repo}
+	return &Service{
+		repo: repo,
+	}
 }
 
 // ListFeed возвращает записи ленты по убыванию времени события.

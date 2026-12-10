@@ -106,7 +106,9 @@ func (r *Postgres) ProtectRebuildRun(ctx context.Context, id string) (*RebuildLe
 
 		return nil, fmt.Errorf("register rebuild operation: %w", err)
 	}
-	tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	tx, err := conn.BeginTx(ctx, pgx.TxOptions{
+		IsoLevel: pgx.ReadCommitted,
+	})
 	if err != nil {
 		closeConn()
 
@@ -173,7 +175,9 @@ func (r *Postgres) ListRebuildRuns(ctx context.Context, after string, limit int)
 		return RebuildRunPage{}, err
 	}
 	defer rows.Close()
-	page := RebuildRunPage{Items: make([]RebuildRunInfo, 0, limit+1)}
+	page := RebuildRunPage{
+		Items: make([]RebuildRunInfo, 0, limit+1),
+	}
 	for rows.Next() {
 		run, scanErr := scanRebuildRun(rows)
 		if scanErr != nil {
