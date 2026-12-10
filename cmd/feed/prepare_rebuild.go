@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/overmindv/feed/internal/rebuild"
 	"github.com/overmindv/feed/internal/repository"
+	"github.com/overmindv/parker"
 )
 
 const (
@@ -37,7 +37,7 @@ func runPrepareJournal(command string, args []string, output io.Writer) error {
 	if dsn == "" {
 		return errors.New("DATABASE_URL is required")
 	}
-	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signals, stop := parker.SignalContext(context.Background())
 	defer stop()
 	ctx, cancel := context.WithTimeout(signals, 2*time.Minute)
 	defer cancel()
