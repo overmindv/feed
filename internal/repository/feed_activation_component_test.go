@@ -61,17 +61,32 @@ func activationFixture(t *testing.T) (*pgxpool.Pool, *repository.Postgres, *acti
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := &activationOffsets{rows: make(map[string]rebuild.ActivityOffsetSnapshot, 3)}
+	source := &activationOffsets{
+		rows: make(map[string]rebuild.ActivityOffsetSnapshot, 3),
+	}
 	for _, topic := range activationTopics {
 		end, epoch, topicID := int64(4), int32(2), "fixture-"+topic
 		if topic == materialFixtureTopic {
 			end, topicID = replay.Target.Partitions[0].NextOffset, replay.Target.TopicID
 		}
-		source.rows[topic] = rebuild.ActivityOffsetSnapshot{Topic: topic, TopicID: topicID,
-			Partitions: []rebuild.ActivityPartition{{Partition: 0, End: end, Epoch: epoch, Committed: end, CommitEpoch: epoch}}}
+		source.rows[topic] = rebuild.ActivityOffsetSnapshot{
+			Topic:   topic,
+			TopicID: topicID,
+			Partitions: []rebuild.ActivityPartition{{
+				Partition:   0,
+				End:         end,
+				Epoch:       epoch,
+				Committed:   end,
+				CommitEpoch: epoch,
+			}},
+		}
 		for offset := range end {
 			if _, saveErr := store.RecordKafkaActivity(ctx, domain.KafkaActivity{
-				Group: activityTestGroup, Position: domain.EventPosition{Topic: topic, Offset: offset},
+				Group: activityTestGroup,
+				Position: domain.EventPosition{
+					Topic:  topic,
+					Offset: offset,
+				},
 				Fingerprint: sha256.Sum256([]byte(topic)),
 			}); saveErr != nil {
 				t.Fatal(saveErr)
@@ -180,7 +195,9 @@ func TestFeedCursorSurvivesActivationAndNewEvents(t *testing.T) {
 			want := before.Items[limit:]
 			if cursor != nil || len(tail) != len(want)+1 || !reflect.DeepEqual(tail[:len(want)], want) ||
 				tail[len(want)].Href != "/tasks/late" {
-				t.Fatal("saved cursor skipped or duplicated cards after activation", cardPaths(domain.FeedPage{Items: tail}))
+				t.Fatal("saved cursor skipped or duplicated cards after activation", cardPaths(domain.FeedPage{
+					Items: tail,
+				}))
 			}
 			refreshed, err := store.ListPage(ctx, limit, nil)
 			if err != nil || len(refreshed.Items) != limit || refreshed.Items[0].Href != "/tasks/newer" {
@@ -208,7 +225,12 @@ func TestFeedActivationRejectsUnreadySources(t *testing.T) {
 				applyPreviewMaterialFixture(t, store, event)
 			case "quarantine":
 				if _, saveErr := store.SaveRejection(ctx, domain.EventRejection{
-					Position: domain.EventPosition{Topic: materialFixtureTopic, Offset: 20}, Source: "material", Reason: domain.RejectInvalidMaterial,
+					Position: domain.EventPosition{
+						Topic:  materialFixtureTopic,
+						Offset: 20,
+					},
+					Source: "material",
+					Reason: domain.RejectInvalidMaterial,
 				}); saveErr != nil {
 					t.Fatal(saveErr)
 				}
@@ -392,8 +414,17 @@ func BenchmarkActivateFeedPreview(b *testing.B) {
 	source.rows = make(map[string]rebuild.ActivityOffsetSnapshot, 3)
 	for _, topic := range activationTopics {
 		id := "de410000000000000000000000000001"
-		source.rows[topic] = rebuild.ActivityOffsetSnapshot{Topic: topic, TopicID: id,
-			Partitions: []rebuild.ActivityPartition{{Partition: 0, End: 11, Committed: 11, Epoch: 2, CommitEpoch: 2}}}
+		source.rows[topic] = rebuild.ActivityOffsetSnapshot{
+			Topic:   topic,
+			TopicID: id,
+			Partitions: []rebuild.ActivityPartition{{
+				Partition:   0,
+				End:         11,
+				Committed:   11,
+				Epoch:       2,
+				CommitEpoch: 2,
+			}},
+		}
 	}
 	b.ReportAllocs()
 	i := 0

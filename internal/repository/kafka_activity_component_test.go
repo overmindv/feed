@@ -16,7 +16,11 @@ func TestKafkaActivityTracksContinuity(t *testing.T) {
 	pool := feedTestPool(t)
 	store := repository.New(pool, false)
 	delivery := domain.KafkaActivity{
-		Group: activityTestGroup, Position: domain.EventPosition{Topic: taskTopic, Offset: 10},
+		Group: activityTestGroup,
+		Position: domain.EventPosition{
+			Topic:  taskTopic,
+			Offset: 10,
+		},
 		Fingerprint: sha256.Sum256([]byte("example")),
 	}
 	for _, step := range []struct {
@@ -63,7 +67,10 @@ func TestKafkaActivityRollsBackBothWrites(t *testing.T) {
 	pool := feedTestPool(t)
 	store := repository.New(pool, false)
 	handle := consumer.NewHandler(store, slog.New(slog.DiscardHandler), catalogTopic, taskTopic, "", activityTestGroup)
-	p := domain.EventPosition{Topic: taskTopic, Offset: 47}
+	p := domain.EventPosition{
+		Topic:  taskTopic,
+		Offset: 47,
+	}
 
 	execQuarantineFixture(t, pool, "ALTER TABLE feed_activity_delivery_heads ADD CHECK (highest_offset < 50)")
 	for range 2 {
@@ -71,7 +78,10 @@ func TestKafkaActivityRollsBackBothWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	delivery := domain.KafkaActivity{Group: activityTestGroup, Position: p}
+	delivery := domain.KafkaActivity{
+		Group:    activityTestGroup,
+		Position: p,
+	}
 	assertActivityHead(t, pool, delivery, 47, 47, true)
 
 	p.Offset = 48
@@ -117,11 +127,42 @@ func TestKafkaActivityRollsBackBothWrites(t *testing.T) {
 func TestReadActivityHeadsFiltersGroupAndTopic(t *testing.T) {
 	store := repository.New(feedTestPool(t), false)
 	for _, delivery := range []domain.KafkaActivity{
-		{Group: activityTestGroup, Position: domain.EventPosition{Topic: taskTopic, Offset: 7}},
-		{Group: activityTestGroup, Position: domain.EventPosition{Topic: taskTopic, Offset: 8}},
-		{Group: activityTestGroup, Position: domain.EventPosition{Topic: taskTopic, Partition: 1, Offset: 3}},
-		{Group: activityTestGroup, Position: domain.EventPosition{Topic: catalogTopic, Offset: 11}},
-		{Group: activityTestGroup + "-other", Position: domain.EventPosition{Topic: taskTopic, Offset: 19}},
+		{
+			Group: activityTestGroup,
+			Position: domain.EventPosition{
+				Topic:  taskTopic,
+				Offset: 7,
+			},
+		},
+		{
+			Group: activityTestGroup,
+			Position: domain.EventPosition{
+				Topic:  taskTopic,
+				Offset: 8,
+			},
+		},
+		{
+			Group: activityTestGroup,
+			Position: domain.EventPosition{
+				Topic:     taskTopic,
+				Partition: 1,
+				Offset:    3,
+			},
+		},
+		{
+			Group: activityTestGroup,
+			Position: domain.EventPosition{
+				Topic:  catalogTopic,
+				Offset: 11,
+			},
+		},
+		{
+			Group: activityTestGroup + "-other",
+			Position: domain.EventPosition{
+				Topic:  taskTopic,
+				Offset: 19,
+			},
+		},
 	} {
 		delivery.Fingerprint = sha256.Sum256([]byte("fixture"))
 		if _, err := store.RecordKafkaActivity(t.Context(), delivery); err != nil {
@@ -180,7 +221,10 @@ func BenchmarkKafkaActivityWrite(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			store := repository.New(feedTestPool(b), false)
 			delivery := domain.KafkaActivity{
-				Group: activityTestGroup, Position: domain.EventPosition{Topic: taskTopic},
+				Group: activityTestGroup,
+				Position: domain.EventPosition{
+					Topic: taskTopic,
+				},
 				Fingerprint: sha256.Sum256([]byte("benchmark")),
 			}
 			b.ReportAllocs()
@@ -203,7 +247,11 @@ func BenchmarkKafkaActivityWrite(b *testing.B) {
 func activityPublication(i int) domain.TaskPublication {
 	return domain.TaskPublication{
 		EventID: fixtureMaterialID(i),
-		Item: domain.FeedItem{AggregateID: fixtureMaterialID(1), OccurredAt: materialFixtureTime(),
-			Title: "Practice", RawPayload: []byte("{}")},
+		Item: domain.FeedItem{
+			AggregateID: fixtureMaterialID(1),
+			OccurredAt:  materialFixtureTime(),
+			Title:       "Practice",
+			RawPayload:  []byte("{}"),
+		},
 	}
 }

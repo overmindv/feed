@@ -35,8 +35,9 @@ func TestMaterialEnvelopeRejectsInvalidAndPrivateActivity(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		old, replacement string
-		reason           error
+		old         string
+		replacement string
+		reason      error
 	}{
 		{`"schema_version":1`, `"schema_version":2`, domain.RejectInvalidMaterial},
 		{`"aggregate_version":5`, `"aggregate_version":0`, domain.RejectInvalidMaterial},

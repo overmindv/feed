@@ -23,7 +23,8 @@ func TestFeedCursorRoundTrip(t *testing.T) {
 	for _, material := range []bool{false, true} {
 		original := domain.FeedCursor{
 			OccurredAt: time.Date(2026, 11, 23, 10, 0, 0, 123456000, time.UTC),
-			ID:         cursorFixtureID, Material: material,
+			ID:         cursorFixtureID,
+			Material:   material,
 		}
 		decoded, ok := decodeCursor(encodeCursor(original))
 		if !ok || decoded == nil || *decoded != original {
@@ -60,7 +61,12 @@ func (s *pageStore) ListPage(_ context.Context, limit int, after *domain.FeedCur
 	s.limit, s.after = limit, after
 	s.reads++
 
-	return domain.FeedPage{Next: &domain.FeedCursor{ID: cursorFixtureID, OccurredAt: time.UnixMicro(123).UTC()}}, nil
+	return domain.FeedPage{
+		Next: &domain.FeedCursor{
+			ID:         cursorFixtureID,
+			OccurredAt: time.UnixMicro(123).UTC(),
+		},
+	}, nil
 }
 
 func TestFeedPageRoutes(t *testing.T) {

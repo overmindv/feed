@@ -12,15 +12,22 @@ import (
 
 func fixtureReplayPosition(offset int64) MaterialPosition {
 	return MaterialPosition{
-		Topic: materialPositionTopic, TopicID: "10000000000000000000000000000000",
-		Partitions: []MaterialPartition{{Partition: 0, NextOffset: offset, LeaderEpoch: 2}},
+		Topic:   materialPositionTopic,
+		TopicID: "10000000000000000000000000000000",
+		Partitions: []MaterialPartition{{
+			Partition:   0,
+			NextOffset:  offset,
+			LeaderEpoch: 2,
+		}},
 	}
 }
 
 func fixtureReplayDecoder(_ string, raw []byte) (domain.MaterialChange, error) {
 	version, err := strconv.ParseInt(string(raw), 10, 64)
 
-	return domain.MaterialChange{AggregateVersion: version}, err
+	return domain.MaterialChange{
+		AggregateVersion: version,
+	}, err
 }
 
 func TestMaterialReplayRangeRejectsLostAndChangedLogs(t *testing.T) {
@@ -49,10 +56,26 @@ func TestMaterialReplayRangeRejectsLostAndChangedLogs(t *testing.T) {
 func TestMaterialReplayAdvancesOnlyContiguousRecordsBelowCutoff(t *testing.T) {
 	t.Parallel()
 
-	state := MaterialReplayState{Watermark: 5, Position: fixtureReplayPosition(3), Target: fixtureReplayPosition(5)}
-	before := &kgo.Record{Topic: materialPositionTopic, Offset: 3, Value: []byte("5")}
-	newer := &kgo.Record{Topic: materialPositionTopic, Offset: 4, Value: []byte("6")}
-	tail := &kgo.Record{Topic: materialPositionTopic, Offset: 5, Value: []byte("bad tail")}
+	state := MaterialReplayState{
+		Watermark: 5,
+		Position:  fixtureReplayPosition(3),
+		Target:    fixtureReplayPosition(5),
+	}
+	before := &kgo.Record{
+		Topic:  materialPositionTopic,
+		Offset: 3,
+		Value:  []byte("5"),
+	}
+	newer := &kgo.Record{
+		Topic:  materialPositionTopic,
+		Offset: 4,
+		Value:  []byte("6"),
+	}
+	tail := &kgo.Record{
+		Topic:  materialPositionTopic,
+		Offset: 5,
+		Value:  []byte("bad tail"),
+	}
 	batch, err := decodeReplayBatch(state, slices.Values([]*kgo.Record{before, newer, tail}), fixtureReplayDecoder)
 	if err != nil || len(batch.Events) != 1 || batch.Events[0].Offset != 4 ||
 		batch.Position.Partitions[0].NextOffset != 5 || state.Position.Partitions[0].NextOffset != 3 {
@@ -60,8 +83,17 @@ func TestMaterialReplayAdvancesOnlyContiguousRecordsBelowCutoff(t *testing.T) {
 	}
 	for _, rows := range [][]*kgo.Record{
 		{newer}, {before, tail},
-		{before, {Topic: materialPositionTopic, Offset: 4, Value: []byte("invalid")}},
-		{before, {Topic: materialPositionTopic, Offset: 4, LeaderEpoch: 3, Value: []byte("7")}},
+		{before, {
+			Topic:  materialPositionTopic,
+			Offset: 4,
+			Value:  []byte("invalid"),
+		}},
+		{before, {
+			Topic:       materialPositionTopic,
+			Offset:      4,
+			LeaderEpoch: 3,
+			Value:       []byte("7"),
+		}},
 	} {
 		bad, readErr := decodeReplayBatch(state, slices.Values(rows), fixtureReplayDecoder)
 		if !errors.Is(readErr, ErrMaterialReplayBatch) || len(bad.Events) != 0 || len(bad.Position.Partitions) != 0 {
@@ -72,7 +104,10 @@ func TestMaterialReplayAdvancesOnlyContiguousRecordsBelowCutoff(t *testing.T) {
 
 func TestMaterialReplayExtendsOnlyCompletedTargetsInTheSameLog(t *testing.T) {
 	t.Parallel()
-	state := MaterialReplayState{Position: fixtureReplayPosition(7), Target: fixtureReplayPosition(7)}
+	state := MaterialReplayState{
+		Position: fixtureReplayPosition(7),
+		Target:   fixtureReplayPosition(7),
+	}
 	more := fixtureReplayPosition(9)
 	if !state.CanExtendTarget(more) {
 		t.Fatal("rejected a forward extension")

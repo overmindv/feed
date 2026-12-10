@@ -70,11 +70,31 @@ func TestCatalogHidesDraftArchiveDeleteAndInheritedVisibility(t *testing.T) {
 		status string
 		public bool
 	}{
-		{action: "created", status: "draft", public: true},
-		{action: "updated", status: "archived", public: true},
-		{action: "updated", status: "active", public: false},
-		{action: "unpublished", status: "hidden", public: false},
-		{action: "deleted", status: "", public: false},
+		{
+			action: "created",
+			status: "draft",
+			public: true,
+		},
+		{
+			action: "updated",
+			status: "archived",
+			public: true,
+		},
+		{
+			action: "updated",
+			status: "active",
+			public: false,
+		},
+		{
+			action: "unpublished",
+			status: "hidden",
+			public: false,
+		},
+		{
+			action: "deleted",
+			status: "",
+			public: false,
+		},
 	}
 	for _, tc := range tests {
 		fixture := catalogFixture()

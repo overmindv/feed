@@ -21,7 +21,11 @@ func previewCatalogFixture(t testing.TB, store *repository.Postgres, id string, 
 	t.Helper()
 	size := int64(len(changes))
 	if err := store.SaveCatalogPage(t.Context(), id, 0, rebuild.CatalogPage{
-		Checkpoint: rebuild.Checkpoint{Watermark: size, Through: size}, Changes: changes,
+		Checkpoint: rebuild.Checkpoint{
+			Watermark: size,
+			Through:   size,
+		},
+		Changes: changes,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +42,10 @@ func previewMaterialFixture(t testing.TB, store *repository.Postgres, id string,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, saveErr := store.SaveMaterialPage(ctx, id, snap, rebuild.MaterialPage{Watermark: 5, Rows: rows}); saveErr != nil {
+	if _, saveErr := store.SaveMaterialPage(ctx, id, snap, rebuild.MaterialPage{
+		Watermark: 5,
+		Rows:      rows,
+	}); saveErr != nil {
 		t.Fatal(saveErr)
 	}
 	target := replayOffset(from, from.Partitions[0].NextOffset+int64(len(events)))
@@ -50,7 +57,10 @@ func previewMaterialFixture(t testing.TB, store *repository.Postgres, id string,
 		for i := range events {
 			events[i].Offset = from.Partitions[0].NextOffset + int64(i)
 		}
-		if saveErr := store.SaveMaterialReplay(ctx, id, replay, rebuild.MaterialReplayBatch{Position: target, Events: events}); saveErr != nil {
+		if saveErr := store.SaveMaterialReplay(ctx, id, replay, rebuild.MaterialReplayBatch{
+			Position: target,
+			Events:   events,
+		}); saveErr != nil {
 			t.Fatal(saveErr)
 		}
 	}
@@ -73,14 +83,24 @@ func previewCatalogChanges() []rebuild.CatalogChange {
 func applyPreviewCatalogFixture(t *testing.T, store *repository.Postgres, entry rebuild.CatalogChange) {
 	t.Helper()
 	change := domain.CatalogChange{
-		EventID: entry.EventID, ResourceKey: entry.AggregateType + ":" + entry.AggregateID, CatalogRevision: entry.Revision,
-		AggregateVersion: entry.AggregateVersion, ScopeReset: entry.ScopeReset, Ancestors: entry.Ancestors,
+		EventID:          entry.EventID,
+		ResourceKey:      entry.AggregateType + ":" + entry.AggregateID,
+		CatalogRevision:  entry.Revision,
+		AggregateVersion: entry.AggregateVersion,
+		ScopeReset:       entry.ScopeReset,
+		Ancestors:        entry.Ancestors,
 	}
 	if entry.Title != "" {
 		p := domain.CatalogPresentation(entry.AggregateType, strings.HasSuffix(entry.EventType, ".updated"))
 		change.Item = &domain.FeedItem{
-			Kind: p.Kind, ActorUserID: entry.ActorUserID, AggregateType: entry.AggregateType, AggregateID: entry.AggregateID,
-			OccurredAt: entry.OccurredAt, Title: p.TitlePrefix + entry.Title, Text: entry.Title, Href: p.HrefPrefix + entry.AggregateID,
+			Kind:          p.Kind,
+			ActorUserID:   entry.ActorUserID,
+			AggregateType: entry.AggregateType,
+			AggregateID:   entry.AggregateID,
+			OccurredAt:    entry.OccurredAt,
+			Title:         p.TitlePrefix + entry.Title,
+			Text:          entry.Title,
+			Href:          p.HrefPrefix + entry.AggregateID,
 		}
 	}
 	if err := store.ApplyCatalogChange(t.Context(), change); err != nil {
@@ -91,11 +111,18 @@ func applyPreviewCatalogFixture(t *testing.T, store *repository.Postgres, entry 
 func previewMaterialEvents() []rebuild.MaterialReplayEvent {
 	at := materialFixtureTime()
 	published := rebuild.MaterialReplayEvent{
-		EventID: fixtureMaterialID(8), MaterialID: fixtureMaterialID(1), RevisionID: fixtureMaterialRevision, Version: 6,
-		OccurredAt: at, Title: domain.MaterialCardTitlePrefix + materialStampTitle,
+		EventID:    fixtureMaterialID(8),
+		MaterialID: fixtureMaterialID(1),
+		RevisionID: fixtureMaterialRevision,
+		Version:    6,
+		OccurredAt: at,
+		Title:      domain.MaterialCardTitlePrefix + materialStampTitle,
 	}
 	withdrawn := rebuild.MaterialReplayEvent{
-		EventID: fixtureMaterialID(9), MaterialID: fixtureMaterialID(2), Version: 7, OccurredAt: at.Add(-time.Hour),
+		EventID:    fixtureMaterialID(9),
+		MaterialID: fixtureMaterialID(2),
+		Version:    7,
+		OccurredAt: at.Add(-time.Hour),
 	}
 
 	return []rebuild.MaterialReplayEvent{published, withdrawn, published}
@@ -104,8 +131,12 @@ func previewMaterialEvents() []rebuild.MaterialReplayEvent {
 func applyPreviewMaterialFixture(t *testing.T, store *repository.Postgres, e rebuild.MaterialReplayEvent) {
 	t.Helper()
 	if err := store.ApplyMaterialChange(t.Context(), domain.MaterialChange{
-		EventID: e.EventID, MaterialID: e.MaterialID, RevisionID: e.RevisionID,
-		AggregateVersion: e.Version, OccurredAt: e.OccurredAt, Title: e.Title,
+		EventID:          e.EventID,
+		MaterialID:       e.MaterialID,
+		RevisionID:       e.RevisionID,
+		AggregateVersion: e.Version,
+		OccurredAt:       e.OccurredAt,
+		Title:            e.Title,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +158,18 @@ func TestFeedPreviewMatchesVisibilityStableIDsAndOrder(t *testing.T) {
 	at := materialFixtureTime()
 	events := previewMaterialEvents()
 	previewMaterialFixture(t, store, previewRunID, []rebuild.MaterialRow{
-		{MaterialID: fixtureMaterialID(1), RevisionID: fixtureMaterialRevision, Title: materialStampTitle},
-		{MaterialID: fixtureMaterialID(2), RevisionID: fixtureMaterialRevision, Title: materialStampTitle, Version: 5, OccurredAt: &at},
+		{
+			MaterialID: fixtureMaterialID(1),
+			RevisionID: fixtureMaterialRevision,
+			Title:      materialStampTitle,
+		},
+		{
+			MaterialID: fixtureMaterialID(2),
+			RevisionID: fixtureMaterialRevision,
+			Title:      materialStampTitle,
+			Version:    5,
+			OccurredAt: &at,
+		},
 	}, events)
 	for _, event := range events {
 		applyPreviewMaterialFixture(t, store, event)
@@ -136,7 +177,13 @@ func TestFeedPreviewMatchesVisibilityStableIDsAndOrder(t *testing.T) {
 	taskID := fixtureMaterialID(20)
 	if err := store.ApplyTaskPublication(ctx, domain.TaskPublication{
 		EventID: fixtureMaterialID(21),
-		Item:    domain.FeedItem{AggregateID: taskID, Title: "Fixture task", Href: "/tasks/" + taskID, OccurredAt: at, RawPayload: []byte("{}")},
+		Item: domain.FeedItem{
+			AggregateID: taskID,
+			Title:       "Fixture task",
+			Href:        "/tasks/" + taskID,
+			OccurredAt:  at,
+			RawPayload:  []byte("{}"),
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +208,11 @@ func TestFeedPreviewMatchesVisibilityStableIDsAndOrder(t *testing.T) {
 		t.Error("did not detect live changes against the frozen preview", report, err)
 	}
 	if _, saveErr := store.SaveRejection(ctx, domain.EventRejection{
-		Position: domain.EventPosition{Topic: materialFixtureTopic}, Source: "material", Reason: domain.RejectInvalidMaterial,
+		Position: domain.EventPosition{
+			Topic: materialFixtureTopic,
+		},
+		Source: "material",
+		Reason: domain.RejectInvalidMaterial,
 	}); saveErr != nil {
 		t.Fatal(saveErr)
 	}
@@ -211,8 +262,13 @@ func TestFeedPreviewLocksReplayAndSealsItsTarget(t *testing.T) {
 		t.Fatal("cannot build preview after unlocking", err)
 	}
 	target := replayOffset(before.Target, before.Target.Partitions[0].NextOffset+1)
-	opts := rebuild.MaterialCatchUpOptions{MaxBatches: 1, ExtendTarget: true}
-	if _, err = rebuild.CatchUpMaterials(ctx, previewRunID, opts, &replaySourceFixture{end: target}, store); !errors.Is(err, repository.ErrMaterialReplaySealed) {
+	opts := rebuild.MaterialCatchUpOptions{
+		MaxBatches:   1,
+		ExtendTarget: true,
+	}
+	if _, err = rebuild.CatchUpMaterials(ctx, previewRunID, opts, &replaySourceFixture{
+		end: target,
+	}, store); !errors.Is(err, repository.ErrMaterialReplaySealed) {
 		t.Fatal("allowed catch-up to change a sealed preview target", err)
 	}
 	after, err := store.LoadMaterialReplay(ctx, previewRunID)
@@ -285,7 +341,9 @@ func TestFeedPreviewRetainsUnknownDateAndRollsBackConflict(t *testing.T) {
 	store := repository.New(pool, true)
 	previewCatalogFixture(t, store, previewRunID, nil)
 	previewMaterialFixture(t, store, previewRunID, []rebuild.MaterialRow{{
-		MaterialID: fixtureMaterialID(1), RevisionID: fixtureMaterialRevision, Title: materialStampTitle,
+		MaterialID: fixtureMaterialID(1),
+		RevisionID: fixtureMaterialRevision,
+		Title:      materialStampTitle,
 	}}, nil)
 	report, err := store.CompareFeedPreview(ctx, previewRunID)
 	if err != nil || report.Matches || report.UnresolvedMaterialDates != 1 || report.MaterialCards != 0 {

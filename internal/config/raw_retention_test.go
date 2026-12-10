@@ -13,7 +13,10 @@ func TestRawRetentionDefaultsAndBounds(t *testing.T) {
 	if err != nil || cfg.Enabled || cfg.KeepFor != 30*24*time.Hour || cfg.BatchSize != 100 {
 		t.Fatal("unexpected retention defaults", cfg, err)
 	}
-	for _, fixture := range []struct{ key, value string }{
+	for _, fixture := range []struct {
+		key   string
+		value string
+	}{
 		{"FEED_RAW_PAYLOAD_CLEANUP_ENABLED", "yes"}, {"FEED_RAW_PAYLOAD_RETENTION_DAYS", "0"},
 		{"FEED_RAW_PAYLOAD_RETENTION_DAYS", "366"}, {"FEED_RAW_PAYLOAD_BATCH_SIZE", "0"}, {"FEED_RAW_PAYLOAD_BATCH_SIZE", "1001"},
 	} {

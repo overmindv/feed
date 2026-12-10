@@ -34,14 +34,21 @@ func fixtureMaterialID(i int) string {
 	return fmt.Sprintf("de410000-0000-0000-0000-%012d", i)
 }
 
-type positionFixture struct{ calls int }
+type positionFixture struct {
+	calls int
+}
 
 func (p *positionFixture) CaptureMaterialPosition(ctx context.Context) (rebuild.MaterialPosition, error) {
 	p.calls++
 
 	return rebuild.MaterialPosition{
-		Topic: materialFixtureTopic, TopicID: "de410000000000000000000000000001",
-		Partitions: []rebuild.MaterialPartition{{Partition: 0, NextOffset: 11, LeaderEpoch: 2}},
+		Topic:   materialFixtureTopic,
+		TopicID: "de410000000000000000000000000001",
+		Partitions: []rebuild.MaterialPartition{{
+			Partition:   0,
+			NextOffset:  11,
+			LeaderEpoch: 2,
+		}},
 	}, nil
 }
 
@@ -71,11 +78,20 @@ func (f *contentSnapshotFixture) SnapshotMaterials(ctx context.Context, req *pb.
 		f.t.Error("unexpected snapshot cursor", req.GetWatermark(), req.GetAfterId())
 	}
 	if call == 1 {
-		page := &pb.SnapshotMaterialsResponse{Watermark: 102, NextAfterId: fixtureMaterialID(100),
-			Entries: make([]*pb.MaterialSnapshotEntry, 0, 100)}
+		page := &pb.SnapshotMaterialsResponse{
+			Watermark:   102,
+			NextAfterId: fixtureMaterialID(100),
+			Entries:     make([]*pb.MaterialSnapshotEntry, 0, 100),
+		}
 		for i := 1; i <= 100; i++ {
-			entry := &pb.MaterialSnapshotEntry{MaterialId: fixtureMaterialID(i), RevisionId: fixtureMaterialRevision,
-				Version: int64(i - 1), Metadata: &pb.MaterialSnapshotMetadata{Title: materialStampTitle}}
+			entry := &pb.MaterialSnapshotEntry{
+				MaterialId: fixtureMaterialID(i),
+				RevisionId: fixtureMaterialRevision,
+				Version:    int64(i - 1),
+				Metadata: &pb.MaterialSnapshotMetadata{
+					Title: materialStampTitle,
+				},
+			}
 			if i > 1 {
 				entry.ActivityOccurredAt = timestamppb.New(materialFixtureTime())
 			}
@@ -85,15 +101,33 @@ func (f *contentSnapshotFixture) SnapshotMaterials(ctx context.Context, req *pb.
 		return page, nil
 	}
 	if call == 2 {
-		return &pb.SnapshotMaterialsResponse{Watermark: 103}, nil
+		return &pb.SnapshotMaterialsResponse{
+			Watermark: 103,
+		}, nil
 	}
 
-	return &pb.SnapshotMaterialsResponse{Watermark: 102, Entries: []*pb.MaterialSnapshotEntry{
-		{MaterialId: fixtureMaterialID(101), RevisionId: fixtureMaterialRevision, Version: 101, Tombstone: true,
-			Metadata: &pb.MaterialSnapshotMetadata{Title: "hidden title"}},
-		{MaterialId: fixtureMaterialID(102), RevisionId: fixtureMaterialRevision, Version: 102,
-			Metadata: &pb.MaterialSnapshotMetadata{Title: materialStampTitle}},
-	}}, nil
+	return &pb.SnapshotMaterialsResponse{
+		Watermark: 102,
+		Entries: []*pb.MaterialSnapshotEntry{
+			{
+				MaterialId: fixtureMaterialID(101),
+				RevisionId: fixtureMaterialRevision,
+				Version:    101,
+				Tombstone:  true,
+				Metadata: &pb.MaterialSnapshotMetadata{
+					Title: "hidden title",
+				},
+			},
+			{
+				MaterialId: fixtureMaterialID(102),
+				RevisionId: fixtureMaterialRevision,
+				Version:    102,
+				Metadata: &pb.MaterialSnapshotMetadata{
+					Title: materialStampTitle,
+				},
+			},
+		},
+	}, nil
 }
 
 func materialFixtureTime() time.Time {
@@ -110,7 +144,10 @@ func serveMaterialSnapshot(t *testing.T, fixture *contentSnapshotFixture) *rebui
 	server.StartTLS()
 	t.Cleanup(server.Close)
 	ca := filepath.Join(t.TempDir(), "content-ca.pem")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{
+		Type:  "CERTIFICATE",
+		Bytes: server.Certificate().Raw,
+	}), 0600); err != nil {
 		t.Fatal(err)
 	}
 	source, err := rebuild.NewMaterialSnapshot(server.Listener.Addr().String(), fixture.token, ca, false)
@@ -128,8 +165,12 @@ func TestContentRebuildKeepsKafkaPositionAndUnknownDates(t *testing.T) {
 	pool := feedTestPool(t)
 	store := repository.New(pool, true)
 	if err := store.ApplyMaterialChange(ctx, domain.MaterialChange{
-		MaterialID: fixtureMaterialID(1), RevisionID: fixtureMaterialRevision, EventID: fixtureMaterialID(999),
-		AggregateVersion: 1, OccurredAt: materialFixtureTime(), Title: materialStampTitle,
+		MaterialID:       fixtureMaterialID(1),
+		RevisionID:       fixtureMaterialRevision,
+		EventID:          fixtureMaterialID(999),
+		AggregateVersion: 1,
+		OccurredAt:       materialFixtureTime(),
+		Title:            materialStampTitle,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +181,8 @@ func TestContentRebuildKeepsKafkaPositionAndUnknownDates(t *testing.T) {
 
 	fence := &positionFixture{}
 	fixture := &contentSnapshotFixture{
-		t: t, token: strings.Repeat("m", 32),
+		t:     t,
+		token: strings.Repeat("m", 32),
 		check: func(ctx context.Context) error {
 			var topic string
 			var offset int64
@@ -166,9 +208,14 @@ func TestContentRebuildKeepsKafkaPositionAndUnknownDates(t *testing.T) {
 	if _, moved := stage(); !errors.Is(moved, rebuild.ErrMaterialSnapshot) {
 		t.Fatal("did not reject a changed watermark", moved)
 	}
-	_, duplicate := store.SaveMaterialPage(ctx, materialRebuildID, first, rebuild.MaterialPage{Watermark: 102,
-		Rows: []rebuild.MaterialRow{{MaterialID: fixtureMaterialID(1), RevisionID: fixtureMaterialRevision,
-			Title: materialStampTitle}}})
+	_, duplicate := store.SaveMaterialPage(ctx, materialRebuildID, first, rebuild.MaterialPage{
+		Watermark: 102,
+		Rows: []rebuild.MaterialRow{{
+			MaterialID: fixtureMaterialID(1),
+			RevisionID: fixtureMaterialRevision,
+			Title:      materialStampTitle,
+		}},
+	})
 	if duplicate == nil {
 		t.Fatal("accepted a duplicate staged material")
 	}
@@ -181,7 +228,9 @@ func TestContentRebuildKeepsKafkaPositionAndUnknownDates(t *testing.T) {
 	if fence.calls != 1 || fixture.calls.Load() != 3 {
 		t.Error("completed snapshot recaptured offsets or fetched another page")
 	}
-	if _, stale := store.SaveMaterialPage(ctx, materialRebuildID, first, rebuild.MaterialPage{Watermark: 102}); !errors.Is(stale, repository.ErrMaterialRebuildAdvanced) {
+	if _, stale := store.SaveMaterialPage(ctx, materialRebuildID, first, rebuild.MaterialPage{
+		Watermark: 102,
+	}); !errors.Is(stale, repository.ErrMaterialRebuildAdvanced) {
 		t.Error("stale writer did not stop", stale)
 	}
 	var total, tombstones, unresolved, dated int
@@ -207,11 +256,19 @@ func BenchmarkMaterialRebuildPage(b *testing.B) {
 		b.Fatal(err)
 	}
 	const size = 100
-	page := rebuild.MaterialPage{Watermark: size, Rows: make([]rebuild.MaterialRow, size)}
+	page := rebuild.MaterialPage{
+		Watermark: size,
+		Rows:      make([]rebuild.MaterialRow, size),
+	}
 	at := materialFixtureTime()
 	for i := range page.Rows {
-		page.Rows[i] = rebuild.MaterialRow{MaterialID: fixtureMaterialID(i + 1), RevisionID: fixtureMaterialRevision,
-			Title: materialStampTitle, Version: int64(i + 1), OccurredAt: &at}
+		page.Rows[i] = rebuild.MaterialRow{
+			MaterialID: fixtureMaterialID(i + 1),
+			RevisionID: fixtureMaterialRevision,
+			Title:      materialStampTitle,
+			Version:    int64(i + 1),
+			OccurredAt: &at,
+		}
 	}
 	b.ReportAllocs()
 	i := 0

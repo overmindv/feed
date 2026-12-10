@@ -18,7 +18,9 @@ func TestInboxSeparatesPublicationFromDelivery(t *testing.T) {
 	pool := feedTestPool(t)
 	store := repository.New(pool, false)
 	handle := consumer.NewHandler(store, slog.New(slog.NewTextHandler(io.Discard, nil)), catalogTopic, taskTopic, "", activityTestGroup)
-	taskPosition := domain.EventPosition{Topic: taskTopic}
+	taskPosition := domain.EventPosition{
+		Topic: taskTopic,
+	}
 	const taskID = "ded10000-0000-0000-0000-000000000001"
 	const firstID = "ded10000-0000-0000-0000-000000000002"
 	const secondID = "ded10000-0000-0000-0000-000000000003"
@@ -52,7 +54,9 @@ func TestInboxSeparatesPublicationFromDelivery(t *testing.T) {
 	}
 	deliver := func(topic, key string, data []byte) {
 		t.Helper()
-		if err := handle(ctx, domain.EventPosition{Topic: topic}, key, data); err != nil {
+		if err := handle(ctx, domain.EventPosition{
+			Topic: topic,
+		}, key, data); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -171,7 +175,9 @@ func TestInboxMigrationKeepsOldPublicationIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if handleErr := handle(ctx, domain.EventPosition{Topic: taskTopic}, taskID, value); handleErr != nil {
+	if handleErr := handle(ctx, domain.EventPosition{
+		Topic: taskTopic,
+	}, taskID, value); handleErr != nil {
 		t.Fatal(handleErr)
 	}
 	rows, err := store.ListItems(ctx, 50, 0)

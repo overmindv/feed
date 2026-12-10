@@ -15,8 +15,11 @@ func applyTaskPreviewFixture(t *testing.T, store *repository.Postgres, entry reb
 	if err := store.ApplyTaskPublication(t.Context(), domain.TaskPublication{
 		EventID: entry.EventID,
 		Item: domain.FeedItem{
-			AggregateID: entry.TaskID, OccurredAt: entry.OccurredAt, Title: entry.Title,
-			Href: "/tasks/" + entry.TaskID, RawPayload: []byte("{}"),
+			AggregateID: entry.TaskID,
+			OccurredAt:  entry.OccurredAt,
+			Title:       entry.Title,
+			Href:        "/tasks/" + entry.TaskID,
+			RawPayload:  []byte("{}"),
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -26,8 +29,11 @@ func applyTaskPreviewFixture(t *testing.T, store *repository.Postgres, entry reb
 func saveTaskPreviewFixture(t *testing.T, store *repository.Postgres, run string, after, watermark int64, changes ...rebuild.TaskChange) {
 	t.Helper()
 	if err := store.SaveTaskPage(t.Context(), run, after, rebuild.TaskPage{
-		TaskCheckpoint: rebuild.TaskCheckpoint{Watermark: watermark, Through: after + int64(len(changes))},
-		Changes:        changes,
+		TaskCheckpoint: rebuild.TaskCheckpoint{
+			Watermark: watermark,
+			Through:   after + int64(len(changes)),
+		},
+		Changes: changes,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +53,10 @@ func TestFeedPreviewComparesTaskPublications(t *testing.T) {
 	saveTaskPreviewFixture(t, store, previewRunID, 0, 3, first)
 	applyTaskPreviewFixture(t, store, first)
 	report, err := store.CompareFeedPreview(ctx, previewRunID)
-	want := repository.TaskPreviewReport{Watermark: 3, Through: 1}
+	want := repository.TaskPreviewReport{
+		Watermark: 3,
+		Through:   1,
+	}
 	if err != nil || !report.Matches || report.Tasks == nil || *report.Tasks != want {
 		t.Fatal("incomplete Tasks journal was compared", report.Tasks, err)
 	}
@@ -60,7 +69,13 @@ func TestFeedPreviewComparesTaskPublications(t *testing.T) {
 		t.Fatal("could not read both existing task cards", err)
 	}
 	report, err = store.CompareFeedPreview(ctx, previewRunID)
-	want = repository.TaskPreviewReport{Watermark: 3, Through: 3, Compared: true, PublishedEvents: 2, IdentitiesMatch: true}
+	want = repository.TaskPreviewReport{
+		Watermark:       3,
+		Through:         3,
+		Compared:        true,
+		PublishedEvents: 2,
+		IdentitiesMatch: true,
+	}
 	if err != nil || !report.Matches || report.Tasks == nil || *report.Tasks != want {
 		t.Fatal("republishing the same task did not match by event ID", report.Tasks, err)
 	}
@@ -91,8 +106,14 @@ func TestFeedPreviewReportsUnconfirmedTaskPublications(t *testing.T) {
 
 	report, err := store.CompareFeedPreview(ctx, previewRunID)
 	want := repository.TaskPreviewReport{
-		Watermark: 4, Through: 4, Compared: true, PublishedEvents: 4,
-		OnlyLive: 2, OnlyJournal: 2, DifferentTaskIDs: 1, DifferentOccurredAt: 1,
+		Watermark:           4,
+		Through:             4,
+		Compared:            true,
+		PublishedEvents:     4,
+		OnlyLive:            2,
+		OnlyJournal:         2,
+		DifferentTaskIDs:    1,
+		DifferentOccurredAt: 1,
 	}
 	if err != nil || !report.Matches || report.Tasks == nil || *report.Tasks != want {
 		t.Fatal("unexpected Tasks discrepancies", report.Tasks, err)

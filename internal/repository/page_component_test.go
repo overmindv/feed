@@ -144,7 +144,11 @@ func BenchmarkFeedPageDeep(b *testing.B) {
 	if err != nil || len(previous) != 1 {
 		b.Fatal("benchmark boundary missing:", err)
 	}
-	at := domain.FeedCursor{OccurredAt: previous[0].OccurredAt, ID: previous[0].ID, Material: previous[0].Source == "material"}
+	at := domain.FeedCursor{
+		OccurredAt: previous[0].OccurredAt,
+		ID:         previous[0].ID,
+		Material:   previous[0].Source == "material",
+	}
 	firstOffset, err := store.ListItems(ctx, limit, offset)
 	firstCursor, cursorErr := store.ListPage(ctx, limit, &at)
 	if err != nil || cursorErr != nil || len(firstOffset) != limit || len(firstCursor.Items) != limit ||

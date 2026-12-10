@@ -128,7 +128,9 @@ func TestFeedDoesNotUnhideOldCatalogCards(t *testing.T) {
 		if message["event_type"] == "task.published" {
 			topic = taskTopic
 		}
-		if err := handle(ctx, domain.EventPosition{Topic: topic}, key, data); err != nil {
+		if err := handle(ctx, domain.EventPosition{
+			Topic: topic,
+		}, key, data); err != nil {
 			t.Fatal(err)
 		}
 	}

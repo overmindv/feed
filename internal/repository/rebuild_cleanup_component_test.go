@@ -259,7 +259,9 @@ func TestRebuildCleanupStaleSnapshot(t *testing.T) {
 	store := repository.New(pool, false)
 	id := "old-snapshot"
 	seedCleanupTasks(t, pool, id, 1)
-	tx, err := pool.BeginTx(t.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	tx, err := pool.BeginTx(t.Context(), pgx.TxOptions{
+		IsoLevel: pgx.RepeatableRead,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,8 +457,11 @@ func BenchmarkRebuildPageGuard(b *testing.B) {
 			}
 			store := repository.New(pool, false)
 			page := rebuild.TaskPage{
-				TaskCheckpoint: rebuild.TaskCheckpoint{Watermark: 100, Through: 100},
-				Changes:        make([]rebuild.TaskChange, 100),
+				TaskCheckpoint: rebuild.TaskCheckpoint{
+					Watermark: 100,
+					Through:   100,
+				},
+				Changes: make([]rebuild.TaskChange, 100),
 			}
 			for i := range page.Changes {
 				page.Changes[i] = rebuildChange(int64(i+1), rebuild.TaskPublished)
