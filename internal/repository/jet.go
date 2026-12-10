@@ -55,7 +55,7 @@ func uuidParam(value string) pg.StringExpression {
 }
 
 func jsonbParam(value []byte) pg.StringExpression {
-	return pg.RawString("#value::jsonb", pg.RawArgs{"#value": value})
+	return pg.RawString("#value::jsonb", pg.RawArgs{valuePlaceholder: value})
 }
 
 func timestampParam(value time.Time) pg.TimestampzExpression {

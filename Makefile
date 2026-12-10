@@ -1,5 +1,6 @@
 LOCAL_BIN := $(CURDIR)/bin
-GOLANGCI_LINT := $(LOCAL_BIN)/golangci-lint
+GOLANGCI_LINT_VERSION := v2.15.0
+GOLANGCI_LINT := $(LOCAL_BIN)/golangci-lint-$(GOLANGCI_LINT_VERSION)
 DATABASE_URL ?= postgres://feed:feed@localhost:5437/feed?sslmode=disable
 
 .PHONY: run build test lint migrate-up migrate-down tidy jet-db jet-generate jet-check
@@ -33,7 +34,8 @@ tidy:
 	go mod tidy
 
 $(GOLANGCI_LINT):
-	GOBIN="$(LOCAL_BIN)" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.11.4
+	GOBIN="$(LOCAL_BIN)" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	mv "$(LOCAL_BIN)/golangci-lint" "$@"
 
 # Выделенная PostgreSQL 17 для генерации схемы Feed.
 jet-db:

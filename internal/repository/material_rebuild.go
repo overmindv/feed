@@ -58,7 +58,7 @@ func (r *Postgres) SaveMaterialPage(ctx context.Context, id string, before rebui
 	}
 	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		runs := materialRuns
-		oldWatermark := pg.RawInt("#value::bigint", pg.RawArgs{"#value": before.Watermark})
+		oldWatermark := pg.RawInt("#value::bigint", pg.RawArgs{valuePlaceholder: before.Watermark})
 		advance := runs.UPDATE(runs.Watermark, runs.AfterID, runs.Complete, runs.Unresolved).
 			SET(pg.Int64(page.Watermark), nullableUUID(next.AfterID), pg.Bool(next.Complete), runs.Unresolved.ADD(pg.Int64(missing))).
 			WHERE(runs.RunID.EQ(pg.Text(id)).AND(runs.Watermark.IS_NOT_DISTINCT_FROM(oldWatermark)).
