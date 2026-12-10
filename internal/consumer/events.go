@@ -205,7 +205,7 @@ func decodeTaskPublication(key string, value []byte) (*domain.TaskPublication, e
 		return nil, fmt.Errorf("parse task envelope: %w", err)
 	}
 	switch e.EventType {
-	case "task.published":
+	case taskPublishedEvent:
 	case taskUnpublished:
 		return nil, nil
 	default:
@@ -237,7 +237,7 @@ func decodeTaskPublication(key string, value []byte) (*domain.TaskPublication, e
 		Item: domain.FeedItem{
 			Source:        sourceTask,
 			EventKey:      e.TaskID,
-			Kind:          "task.published",
+			Kind:          taskPublishedEvent,
 			AggregateType: sourceTask,
 			AggregateID:   e.TaskID,
 			OccurredAt:    e.OccurredAt,

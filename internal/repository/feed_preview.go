@@ -124,8 +124,8 @@ func previewCatalogRendering() ([]byte, error) {
 	}
 	items := make([]rendering, 0, 8)
 	for _, aggregate := range []string{"university", "program", "course", "topic"} {
-		for _, action := range []string{"created", "updated"} {
-			p := domain.CatalogPresentation(aggregate, action == "updated")
+		for _, action := range []string{"created", updatedAction} {
+			p := domain.CatalogPresentation(aggregate, action == updatedAction)
 			items = append(items, rendering{
 				EventType: "catalog." + aggregate + "." + action,
 				Kind:      p.Kind, TitlePrefix: p.TitlePrefix, HrefPrefix: p.HrefPrefix,
