@@ -50,8 +50,8 @@ github.com/ncruces/go-strftime v1.0.0 h1:HMFp8mLCTPp341M/ZnA4qaf7ZlsbTc+miZjCLOF
 github.com/ncruces/go-strftime v1.0.0/go.mod h1:Fwc5htZGVVkseilnfgOVb9mKy6w1naJmn9CehxcKcls=
 github.com/overmindv/content v0.0.0-20261123215156-7ad5ca3bd96a h1:ENbCVcjuZj2T79D8Z9SfnBfU5YuJQ1HOPFTRHl+YFMM=
 github.com/overmindv/content v0.0.0-20261123215156-7ad5ca3bd96a/go.mod h1:Frsw6SnTAtw3SB83DQW8xKIdEvZmJUjkIi4kDXaCYg4=
-github.com/overmindv/parker v0.3.0 h1:WrOazkYNDUo6Bwiarnh/jlFBodmIMOSOUXK5BYuu9A0=
-github.com/overmindv/parker v0.3.0/go.mod h1:OxJttSRE2ZBLbIgolUXBZGIbuSUi8RdGT19HrNhjC1M=
+github.com/overmindv/parker v0.4.0 h1:82tEnOgsG0pJPizIhEus9NSIuut/8zzA16kCOr/370w=
+github.com/overmindv/parker v0.4.0/go.mod h1:Ve4qtyQOJ1izRtrTfnkT84SG15kWnE1NeYJE23CboXw=
 github.com/pierrec/lz4/v4 v4.1.27 h1:+PhzhWDrjRj89TH2sw43nE3+4+W8lSxIuQadEHZyjUk=
 github.com/pierrec/lz4/v4 v4.1.27/go.mod h1:EoQMVJgeeEOMsCqCzqFm2O0cJvljX2nGZjcRIPL34O4=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
