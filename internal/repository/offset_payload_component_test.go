@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/overmindv/feed/internal/domain"
 	"github.com/overmindv/feed/internal/httpapi"
@@ -89,7 +90,7 @@ func expectedOffsetItems(material bool, limit, offset int) []domain.FeedItem {
 
 func offsetHTTPBody(tb testing.TB, store *repository.Postgres, material bool, limit, offset int) []byte {
 	tb.Helper()
-	const fixtureToken = "offset-card-fixture"
+	fixtureToken := uuid.NewString()
 	api := http.NewServeMux()
 	httpapi.Register(api, service.New(store), fixtureToken, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/v1/feed?limit=%d&offset=%d", limit, offset), nil)
