@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -17,6 +18,7 @@ type feedReadRows struct {
 	failure error
 	scanErr error
 	closed  bool
+	columns int
 }
 
 func (r *feedReadRows) Next() bool {
@@ -32,9 +34,32 @@ func (r *feedReadRows) Scan(dest ...any) error {
 	if r.scanErr != nil {
 		return r.scanErr
 	}
+	r.columns = len(dest)
 	*dest[0].(*string) = r.ids[r.next-1]
 
 	return nil
+}
+
+func TestOffsetQueryOmitsRawPayload(t *testing.T) {
+	t.Parallel()
+	for _, material := range []bool{false, true} {
+		t.Run(fmt.Sprint(material), func(t *testing.T) {
+			t.Parallel()
+			query, _ := feedItemsQuery(material, 50, 0).Sql()
+			if strings.Contains(query, "raw_payload") {
+				t.Error("card query selects raw_payload")
+			}
+		})
+	}
+}
+
+func TestFeedReadCardColumns(t *testing.T) {
+	t.Parallel()
+	rows := &feedReadRows{ids: []string{"card"}}
+	items, err := readFeedItems(rows)
+	if err != nil || len(items) != 1 || rows.columns != 11 || !rows.closed {
+		t.Fatal("card scan must read eleven metadata columns and close rows", rows.columns, err)
+	}
 }
 
 func (r *feedReadRows) Err() error { return r.failure }
