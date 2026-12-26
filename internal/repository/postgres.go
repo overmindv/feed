@@ -92,14 +92,14 @@ func nullableUUID(value string) pg.StringExpression {
 func feedItemsQuery(materialActivity bool, limit, offset int) pg.SelectStatement {
 	f, m := feedItems, materialStates
 	feed := f.SELECT(f.ID, f.Source, f.EventKey, f.Kind, actorText(f.ActorUserID),
-		f.AggregateType, f.AggregateID, f.OccurredAt, f.Title, f.Text, f.Href, f.RawPayload).
+		f.AggregateType, f.AggregateID, f.OccurredAt, f.Title, f.Text, f.Href).
 		WHERE(publicFeedItems())
 	items := feed.AsTable("items")
 	if materialActivity {
 		bound := int64(min(offset, math.MaxInt-limit) + limit)
 		materialID := pg.CAST(m.MaterialID).AS_TEXT()
 		materials := m.SELECT(m.ID, materialSource, materialID, materialKind, emptyText, materialSource,
-			materialID, m.OccurredAt, m.Title, emptyText, materialHref(m.MaterialID), emptyPayload).
+			materialID, m.OccurredAt, m.Title, emptyText, materialHref(m.MaterialID)).
 			WHERE(publicMaterialItems()).ORDER_BY(m.OccurredAt.DESC(), m.ID.DESC()).LIMIT(bound)
 		feed.ORDER_BY(f.OccurredAt.DESC(), f.ID.DESC()).LIMIT(bound)
 		items = pg.UNION_ALL(feed, materials).AsTable("items")
@@ -109,7 +109,7 @@ func feedItemsQuery(materialActivity bool, limit, offset int) pg.SelectStatement
 
 	return items.SELECT(pg.CAST(id).AS_TEXT(), f.Source.From(items), f.EventKey.From(items), f.Kind.From(items), actor,
 		f.AggregateType.From(items), f.AggregateID.From(items), occurredAt, f.Title.From(items), f.Text.From(items),
-		f.Href.From(items), f.RawPayload.From(items)).
+		f.Href.From(items)).
 		ORDER_BY(occurredAt.DESC(), id.DESC()).LIMIT(int64(limit)).OFFSET(int64(offset))
 }
 
@@ -139,7 +139,7 @@ func readFeedItems(rows pgx.Rows) ([]domain.FeedItem, error) {
 		var item domain.FeedItem
 		if err := rows.Scan(&item.ID, &item.Source, &item.EventKey, &item.Kind,
 			&item.ActorUserID, &item.AggregateType, &item.AggregateID, &item.OccurredAt,
-			&item.Title, &item.Text, &item.Href, &item.RawPayload); err != nil {
+			&item.Title, &item.Text, &item.Href); err != nil {
 			return nil, fmt.Errorf("scan feed item: %w", err)
 		}
 		items = append(items, item)
